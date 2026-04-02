@@ -71,18 +71,6 @@ function IconSplit() {
   );
 }
 
-function IconSave() {
-  return (
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
-      stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"
-      style={{ width: 15, height: 15 }}>
-      <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
-      <polyline points="17 21 17 13 7 13 7 21" />
-      <polyline points="7 3 7 8 15 8" />
-    </svg>
-  );
-}
-
 export default function FieldTypeToolbar({
   activeTool,
   setActiveTool,
@@ -95,8 +83,7 @@ export default function FieldTypeToolbar({
   onSplit,
   onDelete,
   mappingEnabled,
-  isEmbedded,
-  onSaveMapping,
+  onDownloadMapping,
 }) {
   const selectedFields = fields.filter((f) => selectedIds.has(f.id));
   const allText = selectedFields.length >= 2 && selectedFields.every((f) => f.widget_type === 'text');
@@ -207,11 +194,12 @@ export default function FieldTypeToolbar({
         </span>
       )}
 
-      {/* Save Mapping — only when mapping feature is enabled and running inside an iframe */}
-      {mappingEnabled && isEmbedded && (
+      {/* Download mapping JSON — same base name as the PDF, .mapping.json extension */}
+      {mappingEnabled && (
         <button
+          type="button"
           disabled={!hasPdf}
-          onClick={onSaveMapping}
+          onClick={onDownloadMapping}
           style={{
             display: 'flex', alignItems: 'center', gap: 6,
             padding: '5px 14px', borderRadius: 6,
@@ -222,14 +210,15 @@ export default function FieldTypeToolbar({
             cursor: hasPdf ? 'pointer' : 'not-allowed',
             whiteSpace: 'nowrap',
           }}
-          title="Send mapping configuration back to the application"
+          title="Download field mapping as JSON (same name as the PDF, .mapping.json extension)"
         >
-          <IconSave /> Save Mapping
+          <IconDownload /> Download mapping
         </button>
       )}
 
       {/* Download */}
       <button
+        type="button"
         disabled={!hasPdf}
         onClick={onDownload}
         style={{
@@ -262,12 +251,10 @@ FieldTypeToolbar.propTypes = {
   onSplit:       PropTypes.func.isRequired,
   onDelete:      PropTypes.func.isRequired,
   mappingEnabled: PropTypes.bool,
-  isEmbedded:    PropTypes.bool,
-  onSaveMapping: PropTypes.func,
+  onDownloadMapping: PropTypes.func,
 };
 
 FieldTypeToolbar.defaultProps = {
   mappingEnabled: false,
-  isEmbedded:     false,
-  onSaveMapping:  () => {},
+  onDownloadMapping: () => {},
 };

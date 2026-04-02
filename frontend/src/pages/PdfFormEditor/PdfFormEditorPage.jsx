@@ -16,7 +16,6 @@
  *  When embedded in an iframe the parent can push registry data via postMessage:
  *    parent → iframe:  { channel: 'pdf-form-editor', type: 'INIT_MAPPING', registry: {...} }
  *    iframe → parent:  { channel: 'pdf-form-editor', type: 'EDITOR_READY' }
- *    iframe → parent:  { channel: 'pdf-form-editor', type: 'MAPPING_SAVE', mapping: {...} }
  */
 
 import React, {
@@ -48,6 +47,20 @@ function defaultField(widget_type, page_number, x, y, width, height) {
   if (widget_type === 'checkbox') return { ...base, x, y, size: Math.min(width, height) };
   if (widget_type === 'radio')    return { ...base, x: [x], y: [y], size: Math.min(width, height) };
   return { ...base, x, y, width, height };
+}
+
+/**
+ * Same rule as backend `_mapping_key_from_pdf`: replace trailing `.pdf` with `.mapping.json`
+ * (e.g. Form.pdf → Form.mapping.json). If there is no `.pdf` suffix, append `.mapping.json`.
+ */
+function mappingDownloadFilename(pdfFileName) {
+  if (!pdfFileName || typeof pdfFileName !== 'string') return 'document.mapping.json';
+  const name = pdfFileName.trim();
+  if (!name) return 'document.mapping.json';
+  if (/\.pdf$/i.test(name)) {
+    return name.replace(/\.pdf$/i, '.mapping.json');
+  }
+  return `${name}.mapping.json`;
 }
 
 function boundingUnion(fields) {
@@ -139,15 +152,6 @@ export default function PdfFormEditorPage() {
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const handleSaveMapping = useCallback(() => {
-    if (!embedded.current) return;
-    const mapping = { version: 1, fields: mappings };
-    window.parent.postMessage(
-      { channel: POSTMESSAGE_CHANNEL, type: 'MAPPING_SAVE', mapping },
-      '*',
-    );
-  }, [mappings]);
 
   const handleBindingChange = useCallback((fieldName, binding) => {
     setMappings((prev) => ({ ...prev, [fieldName]: binding }));
@@ -336,6 +340,28 @@ export default function PdfFormEditorPage() {
 
   // ── Download ───────────────────────────────────────────────────────────────
 
+  /** Trigger a file download from a blob (append anchor — required by some browsers, esp. in iframes). */
+  function triggerBlobDownload(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    // setAttribute keeps compound extensions like .mapping.json intact in more browsers
+    a.setAttribute('download', filename);
+    a.rel = 'noopener';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
+  const handleDownloadMapping = useCallback(() => {
+    if (!pdfFile) return;
+    const payload = { version: 1, fields: mappings };
+    const json = JSON.stringify(payload, null, 2);
+    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+    triggerBlobDownload(blob, mappingDownloadFilename(pdfFile.name));
+  }, [pdfFile, mappings]);
+
   const handleDownload = useCallback(async () => {
     if (!pdfFile) return;
     setGenerating(true);
@@ -343,12 +369,8 @@ export default function PdfFormEditorPage() {
     try {
       const exportFields = fields.map(({ id, ...rest }) => rest);
       const blob = await pdfFormEditorApi.generatePdf(pdfFile, exportFields);
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = pdfFile.name.replace(/\.pdf$/i, '.with-fields.pdf');
-      a.click();
-      URL.revokeObjectURL(url);
+      const name = pdfFile.name.replace(/\.pdf$/i, '.with-fields.pdf');
+      triggerBlobDownload(blob, name);
     } catch (err) {
       setError(err?.response?.data?.detail ?? err.message ?? 'Failed to generate PDF.');
     } finally {
@@ -412,8 +434,7 @@ export default function PdfFormEditorPage() {
         onSplit={handleSplitRequest}
         onDelete={handleDelete}
         mappingEnabled={MAPPING_ENABLED}
-        isEmbedded={embedded.current}
-        onSaveMapping={handleSaveMapping}
+        onDownloadMapping={handleDownloadMapping}
       />
 
       {/* Error banner */}
