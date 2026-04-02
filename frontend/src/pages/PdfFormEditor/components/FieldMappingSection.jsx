@@ -1,0 +1,356 @@
+/**
+ * FieldMappingSection
+ *
+ * Renders the data-binding configuration for a single PDF form field.
+ * Displayed inside FieldPropertiesPanel when mapping is enabled.
+ *
+ * Source modes:
+ *   expression — dot-path from the registry (e.g. "patient.last_name"), or free-text when
+ *                no registry has been provided.
+ *   provider   — named computed provider (e.g. "admission.patient_full_name"), or free-text
+ *                when no registry has been provided.
+ *
+ * Both modes support an optional ordered transform chain and a static fallback string.
+ *
+ * Props
+ * -----
+ * fieldName      {string}         Name of the AcroForm field being configured.
+ * binding        {object}         Current binding for this field:
+ *                                   { expression, provider, provider_args, transforms, fallback }
+ * onBindingChange (binding) => void
+ * registry       {{ expressions: [{path,label,type}], providers: string[] } | null}
+ * isDark         {boolean}
+ */
+
+import React from 'react';
+import PropTypes from 'prop-types';
+
+// ---------------------------------------------------------------------------
+// Transform catalogue — must stay in sync with the backend fill service
+// ---------------------------------------------------------------------------
+
+const TRANSFORMS = [
+  { name: 'uppercase',  label: 'Uppercase',              hasArg: false },
+  { name: 'date_dmy',   label: 'Date DD.MM.YYYY',        hasArg: false },
+  { name: 'date_part',  label: 'Date part',              hasArg: true, argType: 'select', argOptions: ['day', 'month', 'year'] },
+  { name: 'time_hms',   label: 'Time HH:MM:SS',          hasArg: false },
+  { name: 'time_part',  label: 'Time part',              hasArg: true, argType: 'select', argOptions: ['hour', 'minute', 'second'] },
+  { name: 'char_at',    label: 'Char at index',          hasArg: true, argType: 'number' },
+  { name: 'substring',  label: 'Substring start:end',    hasArg: true, argType: 'text', argPlaceholder: '0:4' },
+  { name: 'yesno',      label: 'Yes / No',               hasArg: false },
+  { name: 'join_comma', label: 'Join with comma',        hasArg: false },
+];
+
+const TRANSFORM_BY_NAME = Object.fromEntries(TRANSFORMS.map((t) => [t.name, t]));
+
+const EMPTY_BINDING = {
+  expression: '',
+  provider: '',
+  provider_args: null,
+  transforms: [],
+  fallback: '',
+};
+
+// ---------------------------------------------------------------------------
+// Inline style helpers — must match the editor's existing inline-style theme
+// ---------------------------------------------------------------------------
+
+function fieldStyle(isDark) {
+  return {
+    width: '100%',
+    padding: '3px 7px',
+    borderRadius: 4,
+    border: `1px solid ${isDark ? '#475569' : '#cbd5e1'}`,
+    background: isDark ? '#1f2937' : '#fff',
+    color: isDark ? '#e2e8f0' : '#1e293b',
+    fontSize: 11,
+    boxSizing: 'border-box',
+  };
+}
+
+function labelStyle(isDark) {
+  return {
+    fontSize: 10,
+    color: isDark ? '#94a3b8' : '#64748b',
+    fontWeight: 500,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+    marginBottom: 2,
+    display: 'block',
+  };
+}
+
+function rowStyle() {
+  return { display: 'flex', flexDirection: 'column', gap: 2, marginBottom: 8 };
+}
+
+// ---------------------------------------------------------------------------
+// TransformStepRow — one step in the transform chain
+// ---------------------------------------------------------------------------
+
+function TransformStepRow({ step, idx, isDark, onChange, onRemove }) {
+  const def = TRANSFORM_BY_NAME[step.name] || null;
+
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginBottom: 4 }}>
+      <span style={{ fontSize: 10, color: isDark ? '#64748b' : '#94a3b8', minWidth: 14, textAlign: 'right' }}>
+        {idx + 1}.
+      </span>
+
+      <select
+        value={step.name}
+        onChange={(e) => onChange({ ...step, name: e.target.value, arg: undefined })}
+        style={{ ...fieldStyle(isDark), flex: 1 }}
+      >
+        <option value="">— select —</option>
+        {TRANSFORMS.map((t) => (
+          <option key={t.name} value={t.name}>{t.label}</option>
+        ))}
+      </select>
+
+      {def?.hasArg && def.argType === 'select' && (
+        <select
+          value={step.arg ?? ''}
+          onChange={(e) => onChange({ ...step, arg: e.target.value })}
+          style={{ ...fieldStyle(isDark), width: 80 }}
+        >
+          <option value="">—</option>
+          {def.argOptions.map((o) => <option key={o} value={o}>{o}</option>)}
+        </select>
+      )}
+
+      {def?.hasArg && def.argType === 'number' && (
+        <input
+          type="number"
+          min={0}
+          value={step.arg ?? ''}
+          onChange={(e) => onChange({ ...step, arg: parseInt(e.target.value, 10) })}
+          placeholder="idx"
+          style={{ ...fieldStyle(isDark), width: 52 }}
+        />
+      )}
+
+      {def?.hasArg && def.argType === 'text' && (
+        <input
+          type="text"
+          value={step.arg ?? ''}
+          onChange={(e) => onChange({ ...step, arg: e.target.value })}
+          placeholder={def.argPlaceholder || ''}
+          style={{ ...fieldStyle(isDark), width: 60 }}
+        />
+      )}
+
+      <button
+        onClick={onRemove}
+        title="Remove step"
+        style={{
+          background: 'none',
+          border: 'none',
+          cursor: 'pointer',
+          color: isDark ? '#64748b' : '#94a3b8',
+          fontSize: 14,
+          lineHeight: 1,
+          padding: '0 2px',
+          flexShrink: 0,
+        }}
+      >
+        ×
+      </button>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// FieldMappingSection
+// ---------------------------------------------------------------------------
+
+export default function FieldMappingSection({ fieldName, binding, onBindingChange, registry, isDark }) {
+  const current = binding || EMPTY_BINDING;
+  const sourceType = current.provider ? 'provider' : 'expression';
+
+  function set(patch) {
+    onBindingChange({ ...current, ...patch });
+  }
+
+  function handleSourceTypeChange(e) {
+    if (e.target.value === 'provider') {
+      set({ expression: '', provider: current.provider || '' });
+    } else {
+      set({ provider: '', provider_args: null, expression: current.expression || '' });
+    }
+  }
+
+  function handleAddTransform() {
+    set({ transforms: [...(current.transforms || []), { name: 'uppercase' }] });
+  }
+
+  function handleTransformChange(idx, updated) {
+    const steps = [...(current.transforms || [])];
+    steps[idx] = updated;
+    set({ transforms: steps });
+  }
+
+  function handleTransformRemove(idx) {
+    const steps = (current.transforms || []).filter((_, i) => i !== idx);
+    set({ transforms: steps });
+  }
+
+  const sectionBorder = `1px solid ${isDark ? '#1e3a5f' : '#bfdbfe'}`;
+  const sectionBg = isDark ? '#0f1e35' : '#eff6ff';
+
+  return (
+    <div
+      style={{
+        marginTop: 10,
+        padding: '10px 10px 8px',
+        border: sectionBorder,
+        borderRadius: 6,
+        background: sectionBg,
+      }}
+    >
+      {/* Section heading */}
+      <div style={{ fontSize: 10, fontWeight: 700, color: isDark ? '#93c5fd' : '#2563eb', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 8 }}>
+        Field Mapping — {fieldName}
+      </div>
+
+      {/* Source type selector */}
+      <div style={rowStyle()}>
+        <label style={labelStyle(isDark)}>Source type</label>
+        <select
+          value={sourceType}
+          onChange={handleSourceTypeChange}
+          style={fieldStyle(isDark)}
+        >
+          <option value="expression">Expression (dot-path)</option>
+          <option value="provider">Provider (computed)</option>
+        </select>
+      </div>
+
+      {/* Expression input */}
+      {sourceType === 'expression' && (
+        <div style={rowStyle()}>
+          <label style={labelStyle(isDark)}>Expression</label>
+          {registry?.expressions?.length > 0 ? (
+            <select
+              value={current.expression || ''}
+              onChange={(e) => set({ expression: e.target.value })}
+              style={fieldStyle(isDark)}
+            >
+              <option value="">— select field —</option>
+              {registry.expressions.map((ex) => (
+                <option key={ex.path} value={ex.path}>
+                  {ex.label} ({ex.path})
+                </option>
+              ))}
+            </select>
+          ) : (
+            <input
+              type="text"
+              value={current.expression || ''}
+              onChange={(e) => set({ expression: e.target.value })}
+              placeholder="e.g. patient.last_name"
+              style={fieldStyle(isDark)}
+            />
+          )}
+        </div>
+      )}
+
+      {/* Provider input */}
+      {sourceType === 'provider' && (
+        <div style={rowStyle()}>
+          <label style={labelStyle(isDark)}>Provider</label>
+          {registry?.providers?.length > 0 ? (
+            <select
+              value={current.provider || ''}
+              onChange={(e) => set({ provider: e.target.value })}
+              style={fieldStyle(isDark)}
+            >
+              <option value="">— select provider —</option>
+              {registry.providers.map((p) => (
+                <option key={p} value={p}>{p}</option>
+              ))}
+            </select>
+          ) : (
+            <input
+              type="text"
+              value={current.provider || ''}
+              onChange={(e) => set({ provider: e.target.value })}
+              placeholder="e.g. admission.patient_full_name"
+              style={fieldStyle(isDark)}
+            />
+          )}
+        </div>
+      )}
+
+      {/* Fallback */}
+      <div style={rowStyle()}>
+        <label style={labelStyle(isDark)}>Fallback (if empty)</label>
+        <input
+          type="text"
+          value={current.fallback || ''}
+          onChange={(e) => set({ fallback: e.target.value })}
+          placeholder="(leave blank to keep field empty)"
+          style={fieldStyle(isDark)}
+        />
+      </div>
+
+      {/* Transform chain */}
+      {(current.transforms || []).length > 0 && (
+        <div
+          style={{
+            borderLeft: `2px solid ${isDark ? '#1e40af' : '#93c5fd'}`,
+            paddingLeft: 8,
+            marginBottom: 6,
+          }}
+        >
+          {current.transforms.map((step, idx) => (
+            <TransformStepRow
+              key={idx}
+              step={step}
+              idx={idx}
+              isDark={isDark}
+              onChange={(s) => handleTransformChange(idx, s)}
+              onRemove={() => handleTransformRemove(idx)}
+            />
+          ))}
+        </div>
+      )}
+
+      {/* Add transform */}
+      <button
+        onClick={handleAddTransform}
+        style={{
+          background: 'none',
+          border: 'none',
+          cursor: 'pointer',
+          color: isDark ? '#60a5fa' : '#2563eb',
+          fontSize: 11,
+          padding: 0,
+          textDecoration: 'underline',
+        }}
+      >
+        + Add transform step
+      </button>
+    </div>
+  );
+}
+
+FieldMappingSection.propTypes = {
+  fieldName:       PropTypes.string.isRequired,
+  binding:         PropTypes.object,
+  onBindingChange: PropTypes.func.isRequired,
+  registry:        PropTypes.shape({
+    expressions: PropTypes.arrayOf(PropTypes.shape({
+      path:  PropTypes.string.isRequired,
+      label: PropTypes.string.isRequired,
+      type:  PropTypes.string,
+    })),
+    providers: PropTypes.arrayOf(PropTypes.string),
+  }),
+  isDark:          PropTypes.bool.isRequired,
+};
+
+FieldMappingSection.defaultProps = {
+  binding:  null,
+  registry: null,
+};

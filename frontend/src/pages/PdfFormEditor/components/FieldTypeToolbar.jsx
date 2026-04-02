@@ -71,6 +71,18 @@ function IconSplit() {
   );
 }
 
+function IconSave() {
+  return (
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"
+      style={{ width: 15, height: 15 }}>
+      <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
+      <polyline points="17 21 17 13 7 13 7 21" />
+      <polyline points="7 3 7 8 15 8" />
+    </svg>
+  );
+}
+
 export default function FieldTypeToolbar({
   activeTool,
   setActiveTool,
@@ -82,6 +94,9 @@ export default function FieldTypeToolbar({
   onMerge,
   onSplit,
   onDelete,
+  mappingEnabled,
+  isEmbedded,
+  onSaveMapping,
 }) {
   const selectedFields = fields.filter((f) => selectedIds.has(f.id));
   const allText = selectedFields.length >= 2 && selectedFields.every((f) => f.widget_type === 'text');
@@ -192,6 +207,27 @@ export default function FieldTypeToolbar({
         </span>
       )}
 
+      {/* Save Mapping — only when mapping feature is enabled and running inside an iframe */}
+      {mappingEnabled && isEmbedded && (
+        <button
+          disabled={!hasPdf}
+          onClick={onSaveMapping}
+          style={{
+            display: 'flex', alignItems: 'center', gap: 6,
+            padding: '5px 14px', borderRadius: 6,
+            border: 'none',
+            background: hasPdf ? '#059669' : (isDark ? '#475569' : '#94a3b8'),
+            color: '#fff',
+            fontSize: 12, fontWeight: 600,
+            cursor: hasPdf ? 'pointer' : 'not-allowed',
+            whiteSpace: 'nowrap',
+          }}
+          title="Send mapping configuration back to the application"
+        >
+          <IconSave /> Save Mapping
+        </button>
+      )}
+
       {/* Download */}
       <button
         disabled={!hasPdf}
@@ -215,14 +251,23 @@ export default function FieldTypeToolbar({
 }
 
 FieldTypeToolbar.propTypes = {
-  activeTool:  PropTypes.string,
+  activeTool:    PropTypes.string,
   setActiveTool: PropTypes.func.isRequired,
-  selectedIds: PropTypes.instanceOf(Set).isRequired,
-  fields:      PropTypes.array.isRequired,
-  hasPdf:      PropTypes.bool.isRequired,
-  isDark:      PropTypes.bool.isRequired,
-  onDownload:  PropTypes.func.isRequired,
-  onMerge:     PropTypes.func.isRequired,
-  onSplit:     PropTypes.func.isRequired,
-  onDelete:    PropTypes.func.isRequired,
+  selectedIds:   PropTypes.instanceOf(Set).isRequired,
+  fields:        PropTypes.array.isRequired,
+  hasPdf:        PropTypes.bool.isRequired,
+  isDark:        PropTypes.bool.isRequired,
+  onDownload:    PropTypes.func.isRequired,
+  onMerge:       PropTypes.func.isRequired,
+  onSplit:       PropTypes.func.isRequired,
+  onDelete:      PropTypes.func.isRequired,
+  mappingEnabled: PropTypes.bool,
+  isEmbedded:    PropTypes.bool,
+  onSaveMapping: PropTypes.func,
+};
+
+FieldTypeToolbar.defaultProps = {
+  mappingEnabled: false,
+  isEmbedded:     false,
+  onSaveMapping:  () => {},
 };

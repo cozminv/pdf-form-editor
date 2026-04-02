@@ -10,6 +10,13 @@
  *  4. Download → backend generate call → returns PDF with all fields embedded
  *
  * Field state is kept in PDF coordinate space (origin = bottom-left, unit = points).
+ *
+ * Field mapping (optional feature):
+ *  Enabled when VITE_ENABLE_FIELD_MAPPING=true (default: false).
+ *  When embedded in an iframe the parent can push registry data via postMessage:
+ *    parent → iframe:  { channel: 'pdf-form-editor', type: 'INIT_MAPPING', registry: {...} }
+ *    iframe → parent:  { channel: 'pdf-form-editor', type: 'EDITOR_READY' }
+ *    iframe → parent:  { channel: 'pdf-form-editor', type: 'MAPPING_SAVE', mapping: {...} }
  */
 
 import React, {
@@ -55,6 +62,18 @@ function boundingUnion(fields) {
   return { x, y, width, height };
 }
 
+// ── Mapping feature flag ───────────────────────────────────────────────────────
+// Set VITE_ENABLE_FIELD_MAPPING=true in the environment to enable.
+// Defaults to false so standalone deployments remain unaffected.
+const MAPPING_ENABLED = import.meta.env.VITE_ENABLE_FIELD_MAPPING === 'true';
+
+// Detect whether the page is embedded inside an iframe.
+function isEmbedded() {
+  try { return window.self !== window.top; } catch { return true; }
+}
+
+const POSTMESSAGE_CHANNEL = 'pdf-form-editor';
+
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export default function PdfFormEditorPage() {
@@ -83,7 +102,56 @@ export default function PdfFormEditorPage() {
   const [generating, setGenerating] = useState(false);
   const [error, setError]           = useState('');
 
+  // ── Mapping state (only relevant when MAPPING_ENABLED) ────────────────────
+  // mappings: { [fieldName: string]: FieldBinding }
+  const [mappings, setMappings]     = useState({});
+  // registry pushed from parent via postMessage
+  const [registry, setRegistry]     = useState(null);
+  // whether we are running inside an iframe (determined once on mount)
+  const embedded = useRef(isEmbedded());
+
   const dropRef = useRef(null);
+
+  // ── postMessage bridge (mapping feature) ──────────────────────────────────
+
+  useEffect(() => {
+    if (!MAPPING_ENABLED) return;
+
+    // Notify the parent frame that the editor is ready to receive registry data.
+    if (embedded.current) {
+      window.parent.postMessage(
+        { channel: POSTMESSAGE_CHANNEL, type: 'EDITOR_READY' },
+        '*',
+      );
+    }
+
+    function handleMessage(event) {
+      const msg = event.data;
+      if (!msg || msg.channel !== POSTMESSAGE_CHANNEL) return;
+      if (msg.type === 'INIT_MAPPING' && msg.registry) {
+        setRegistry(msg.registry);
+        if (msg.mapping) {
+          setMappings(msg.mapping.fields || {});
+        }
+      }
+    }
+
+    window.addEventListener('message', handleMessage);
+    return () => window.removeEventListener('message', handleMessage);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleSaveMapping = useCallback(() => {
+    if (!embedded.current) return;
+    const mapping = { version: 1, fields: mappings };
+    window.parent.postMessage(
+      { channel: POSTMESSAGE_CHANNEL, type: 'MAPPING_SAVE', mapping },
+      '*',
+    );
+  }, [mappings]);
+
+  const handleBindingChange = useCallback((fieldName, binding) => {
+    setMappings((prev) => ({ ...prev, [fieldName]: binding }));
+  }, []);
 
   // ── Load PDF ───────────────────────────────────────────────────────────────
 
@@ -343,6 +411,9 @@ export default function PdfFormEditorPage() {
         onMerge={handleMerge}
         onSplit={handleSplitRequest}
         onDelete={handleDelete}
+        mappingEnabled={MAPPING_ENABLED}
+        isEmbedded={embedded.current}
+        onSaveMapping={handleSaveMapping}
       />
 
       {/* Error banner */}
@@ -425,6 +496,10 @@ export default function PdfFormEditorPage() {
             onFieldChange={handleFieldChange}
             onDelete={(id) => { setFields((p) => p.filter((f) => f.id !== id)); setSelectedIds(new Set()); }}
             isDark={isDark}
+            mappingEnabled={MAPPING_ENABLED}
+            binding={mappings[singleSelected.name] || null}
+            onBindingChange={(binding) => handleBindingChange(singleSelected.name, binding)}
+            registry={registry}
           />
         )}
       </div>

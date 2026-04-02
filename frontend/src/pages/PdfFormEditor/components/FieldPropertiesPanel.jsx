@@ -8,8 +8,9 @@
  * so values stay in [r,g,b] 0-1 tuple form required by PyPDFForm.
  */
 
-import React, { useCallback } from 'react';
+import React, { useCallback, useState } from 'react';
 import PropTypes from 'prop-types';
+import FieldMappingSection from './FieldMappingSection';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -274,7 +275,18 @@ const TYPE_FORMS = {
 
 // ── Panel ─────────────────────────────────────────────────────────────────────
 
-export default function FieldPropertiesPanel({ field, onFieldChange, onDelete, isDark }) {
+export default function FieldPropertiesPanel({
+  field,
+  onFieldChange,
+  onDelete,
+  isDark,
+  mappingEnabled,
+  binding,
+  onBindingChange,
+  registry,
+}) {
+  const [mappingOpen, setMappingOpen] = useState(false);
+
   const onChange = useCallback(
     (key, value) => onFieldChange(field.id, key, value),
     [field.id, onFieldChange],
@@ -322,13 +334,62 @@ export default function FieldPropertiesPanel({ field, onFieldChange, onDelete, i
           Page {field.page_number} · x={Math.round(field.x)} y={Math.round(field.y)}
         </span>
       </div>
+
+      {/* Mapping section — only when mapping feature is enabled */}
+      {mappingEnabled && (
+        <div style={{ marginTop: 10, borderTop: `1px solid ${isDark ? '#334155' : '#f1f5f9'}`, paddingTop: 8 }}>
+          <button
+            onClick={() => setMappingOpen((v) => !v)}
+            style={{
+              width: '100%',
+              background: 'none',
+              border: 'none',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              padding: 0,
+              color: isDark ? '#93c5fd' : '#2563eb',
+              fontSize: 11,
+              fontWeight: 600,
+            }}
+          >
+            <span>Data Mapping</span>
+            <span style={{ fontSize: 14, lineHeight: 1 }}>{mappingOpen ? '▲' : '▼'}</span>
+          </button>
+
+          {mappingOpen && (
+            <FieldMappingSection
+              fieldName={field.name}
+              binding={binding}
+              onBindingChange={onBindingChange}
+              registry={registry}
+              isDark={isDark}
+            />
+          )}
+        </div>
+      )}
     </div>
   );
 }
 
 FieldPropertiesPanel.propTypes = {
-  field:         PropTypes.object.isRequired,
-  onFieldChange: PropTypes.func.isRequired,  // (id, key, value) => void
-  onDelete:      PropTypes.func.isRequired,  // (id) => void
-  isDark:        PropTypes.bool.isRequired,
+  field:           PropTypes.object.isRequired,
+  onFieldChange:   PropTypes.func.isRequired,   // (id, key, value) => void
+  onDelete:        PropTypes.func.isRequired,   // (id) => void
+  isDark:          PropTypes.bool.isRequired,
+  mappingEnabled:  PropTypes.bool,
+  binding:         PropTypes.object,            // current FieldBinding for this field
+  onBindingChange: PropTypes.func,              // (binding) => void
+  registry:        PropTypes.shape({
+    expressions: PropTypes.array,
+    providers:   PropTypes.arrayOf(PropTypes.string),
+  }),
+};
+
+FieldPropertiesPanel.defaultProps = {
+  mappingEnabled:  false,
+  binding:         null,
+  onBindingChange: () => {},
+  registry:        null,
 };
