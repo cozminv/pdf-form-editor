@@ -17,7 +17,14 @@ from typing import Any
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
 from fastapi.responses import StreamingResponse
 from pypdf import PdfReader, PdfWriter
-from pypdf.generic import ArrayObject, NameObject
+from pypdf.generic import (
+    ArrayObject,
+    DictionaryObject,
+    FloatObject,
+    NameObject,
+    NumberObject,
+    create_string_object,
+)
 from PyPDFForm import Fields, PdfWrapper
 
 logger = logging.getLogger(__name__)
@@ -129,6 +136,133 @@ def _widget_type_from_annot(annot: dict) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Appearance / style extraction helpers
+# ---------------------------------------------------------------------------
+
+def _parse_default_appearance(da_raw: Any) -> dict:
+    """
+    Parse a PDF Default Appearance string (/DA) into font name, font size,
+    and font color.
+
+    The /DA value is a PDF content-stream token sequence, e.g.:
+        /Helv 8 Tf 0 0 0 rg
+        /Arial,Bold 10 Tf 0.2 0.2 0.2 rg
+        /Helv 0 Tf 0 g           ← size 0 means "auto"; gray color
+
+    Operators we care about:
+        Tf  — <font-name> <font-size> Tf
+        rg  — <r> <g> <b> rg       (DeviceRGB, values 0–1)
+        g   — <gray> g             (DeviceGray, value 0–1)
+        RG  — <r> <g> <b> RG       (stroke RGB, occasionally used)
+    """
+    result: dict = {}
+    if da_raw is None:
+        return result
+
+    # pypdf may return bytes, NameObject, or str
+    if isinstance(da_raw, bytes):
+        da_str = da_raw.decode("latin-1", errors="replace")
+    else:
+        da_str = str(da_raw)
+
+    tokens = da_str.strip().split()
+    for i, tok in enumerate(tokens):
+        if tok == "Tf" and i >= 2:
+            font_name = tokens[i - 2].lstrip("/")
+            try:
+                font_size = float(tokens[i - 1])
+                if font_name:
+                    result["font"] = font_name
+                if font_size > 0:  # 0 means auto-size — omit so PyPDFForm picks
+                    result["font_size"] = font_size
+            except ValueError:
+                pass
+        elif tok in ("rg", "RG") and i >= 3:
+            try:
+                result["font_color"] = [
+                    float(tokens[i - 3]),
+                    float(tokens[i - 2]),
+                    float(tokens[i - 1]),
+                ]
+            except ValueError:
+                pass
+        elif tok == "g" and i >= 1:
+            try:
+                gray = float(tokens[i - 1])
+                result["font_color"] = [gray, gray, gray]
+            except ValueError:
+                pass
+
+    return result
+
+
+def _parse_mk(mk_raw: Any) -> dict:
+    """
+    Extract background color and border color from a /MK (Mark) dict.
+
+    /MK is an optional dictionary on widget annotations:
+        /BG — background color as a PDF array, e.g. [1 1 1] (white) or [0.9]
+        /BC — border color array, same format
+    """
+    result: dict = {}
+    if mk_raw is None:
+        return result
+    try:
+        mk = mk_raw.get_object() if hasattr(mk_raw, "get_object") else mk_raw
+
+        def _color_array(key: str) -> list[float] | None:
+            raw = mk.get(key)
+            if raw is None:
+                return None
+            try:
+                arr = [float(v) for v in raw]
+            except (TypeError, ValueError):
+                return None
+            if len(arr) == 3:
+                return arr
+            if len(arr) == 1:
+                return [arr[0], arr[0], arr[0]]
+            if len(arr) == 4:  # CMYK — convert to approximate RGB
+                c, m, y, k = arr
+                return [
+                    round((1 - c) * (1 - k), 4),
+                    round((1 - m) * (1 - k), 4),
+                    round((1 - y) * (1 - k), 4),
+                ]
+            return None
+
+        bg = _color_array("/BG")
+        if bg is not None:
+            result["bg_color"] = bg
+        bc = _color_array("/BC")
+        if bc is not None:
+            result["border_color"] = bc
+    except Exception:
+        pass
+    return result
+
+
+def _parse_bs(bs_raw: Any) -> dict:
+    """
+    Extract border width from a /BS (Border Style) dict.
+
+    /BS keys we care about:
+        /W — border width in points (float)
+    """
+    result: dict = {}
+    if bs_raw is None:
+        return result
+    try:
+        bs = bs_raw.get_object() if hasattr(bs_raw, "get_object") else bs_raw
+        w = bs.get("/W")
+        if w is not None:
+            result["border_width"] = float(w)
+    except Exception:
+        pass
+    return result
+
+
+# ---------------------------------------------------------------------------
 # Page dimension extraction
 # ---------------------------------------------------------------------------
 
@@ -151,9 +285,33 @@ def _extract_page_dims(reader: PdfReader) -> list[dict]:
 # ---------------------------------------------------------------------------
 
 def _extract_existing_fields(reader: PdfReader, pages: list[dict]) -> list[dict]:
-    """Walk widget annotations on every page and return FieldSpec dicts."""
+    """Walk widget annotations on every page and return FieldSpec dicts.
+
+    Style properties are extracted from each widget's PDF dictionary so that
+    a generate round-trip reproduces the original field appearance:
+      - /DA  → font, font_size, font_color  (Default Appearance stream)
+      - /Q   → alignment
+      - /MaxLen → max_length
+      - /Ff  → multiline, comb (text fields); handled separately for buttons
+      - /MK  → bg_color, border_color  (appearance characteristics)
+      - /BS  → border_width  (border style)
+
+    The AcroForm-level /DA (inherited default) is used as a fallback when the
+    widget itself does not carry its own /DA entry.
+    """
     height_by_page = {p["page_number"]: p["height_pt"] for p in pages}
     fields: list[dict] = []
+
+    # Resolve the AcroForm-level /DA for inheritance fallback
+    acroform_da: dict = {}
+    try:
+        root = reader.trailer["/Root"]
+        acroform_raw = root.get("/AcroForm")
+        if acroform_raw is not None:
+            acroform = acroform_raw.get_object() if hasattr(acroform_raw, "get_object") else acroform_raw
+            acroform_da = _parse_default_appearance(acroform.get("/DA"))
+    except Exception:
+        pass
 
     for page_num, page in enumerate(reader.pages, start=1):
         annots = page.get("/Annots")
@@ -204,9 +362,125 @@ def _extract_existing_fields(reader: PdfReader, pages: list[dict]) -> list[dict]
             elif widget_type in ("checkbox", "radio"):
                 spec["size"] = round(min(width, height), 3)
 
+            # --- Appearance / style ---
+
+            # /DA: widget-level takes precedence; fall back to AcroForm-level
+            da = _parse_default_appearance(annot.get("/DA"))
+            merged_da = {**acroform_da, **da}
+            if "font" in merged_da:
+                spec["font"] = merged_da["font"]
+            if "font_size" in merged_da:
+                spec["font_size"] = merged_da["font_size"]
+            if "font_color" in merged_da:
+                spec["font_color"] = merged_da["font_color"]
+
+            # /Q — text quadding / alignment (0=left, 1=center, 2=right)
+            q = annot.get("/Q")
+            if q is not None:
+                try:
+                    spec["alignment"] = int(q)
+                except (TypeError, ValueError):
+                    pass
+
+            # /Ff — field flags
+            ff = annot.get("/Ff")
+            if ff is not None:
+                try:
+                    flags = int(ff)
+                    if widget_type == "text":
+                        if flags & (1 << 12):  # bit 13: Multiline
+                            spec["multiline"] = True
+                        if flags & (1 << 24):  # bit 25: Comb
+                            spec["comb"] = True
+                except (TypeError, ValueError):
+                    pass
+
+            # /MaxLen — max character length for text fields
+            if widget_type == "text":
+                maxlen = annot.get("/MaxLen")
+                if maxlen is not None:
+                    try:
+                        spec["max_length"] = int(maxlen)
+                    except (TypeError, ValueError):
+                        pass
+
+            # /MK — appearance characteristics (bg_color, border_color)
+            mk = _parse_mk(annot.get("/MK"))
+            spec.update(mk)
+
+            # /BS — border style (border_width)
+            bs = _parse_bs(annot.get("/BS"))
+            spec.update(bs)
+
             fields.append(spec)
 
     return fields
+
+
+# ---------------------------------------------------------------------------
+# Document style inference
+# ---------------------------------------------------------------------------
+
+def _derive_document_style(fields: list[dict]) -> dict:
+    """
+    Infer the dominant visual style from existing text/dropdown fields.
+
+    Returned as `document_style` in the /analyze response so the frontend
+    can seed new-field defaults with the same style as the document's
+    existing fields, ensuring visual consistency.
+
+    Each attribute uses the most common (modal) value across all text/
+    dropdown fields.  Background, border color and border width are only
+    included when a majority of fields carry that attribute (i.e. the
+    document intentionally uses it rather than relying on viewer defaults).
+    """
+    from collections import Counter
+
+    text_fields = [f for f in fields if f.get("widget_type") in ("text", "dropdown")]
+    if not text_fields:
+        return {}
+
+    style: dict = {}
+    n = len(text_fields)
+
+    # ── Always-present attributes (present on virtually every text field) ──────
+
+    fonts = [f["font"] for f in text_fields if "font" in f]
+    if fonts:
+        style["font"] = Counter(fonts).most_common(1)[0][0]
+
+    sizes = [round(f["font_size"], 1) for f in text_fields if "font_size" in f]
+    if sizes:
+        style["font_size"] = Counter(sizes).most_common(1)[0][0]
+
+    colors = [tuple(round(c, 4) for c in f["font_color"]) for f in text_fields if "font_color" in f]
+    if colors:
+        style["font_color"] = list(Counter(colors).most_common(1)[0][0])
+
+    alignments = [f["alignment"] for f in text_fields if "alignment" in f]
+    if alignments:
+        style["alignment"] = Counter(alignments).most_common(1)[0][0]
+
+    # ── Majority-gated attributes (/MK → bg/border colors, /BS → border width)
+    #
+    # These come from optional PDF dictionary entries.  We only include them
+    # when more than half the text fields carry them so that a document whose
+    # fields have no explicit background or border does not seed new fields
+    # with a spurious colour.  The test PDF (all /Helv 0 Tf, no /MK, no /BS)
+    # correctly produces a document_style with none of these keys.
+    bg_colors = [tuple(round(c, 4) for c in f["bg_color"]) for f in text_fields if "bg_color" in f]
+    if len(bg_colors) > n / 2:
+        style["bg_color"] = list(Counter(bg_colors).most_common(1)[0][0])
+
+    bc_colors = [tuple(round(c, 4) for c in f["border_color"]) for f in text_fields if "border_color" in f]
+    if len(bc_colors) > n / 2:
+        style["border_color"] = list(Counter(bc_colors).most_common(1)[0][0])
+
+    bws = [round(f["border_width"], 2) for f in text_fields if "border_width" in f]
+    if len(bws) > n / 2:
+        style["border_width"] = Counter(bws).most_common(1)[0][0]
+
+    return style
 
 
 # ---------------------------------------------------------------------------
@@ -361,6 +635,101 @@ async def _read_validated_pdf(file: UploadFile) -> bytes:
 
 
 # ---------------------------------------------------------------------------
+# Field style post-processor
+# ---------------------------------------------------------------------------
+
+def _apply_field_styles_from_specs(output_bytes: bytes, field_specs: list[dict]) -> bytes:
+    """
+    Overwrite style-related PDF dictionary entries on every widget annotation
+    with the exact values from the field specs.
+
+    PyPDFForm hardcodes its own appearance defaults (blue background, 1pt
+    border, 12pt font) for every new field regardless of the arguments
+    passed.  This step runs after bulk_create_fields and replaces those
+    defaults with the correct values sourced from the field specs.
+
+    Entries handled per widget:
+        /DA  — Default Appearance string (font, size, color)
+        /Q   — text alignment
+        /MK  — appearance characteristics (background/border colors)
+        /BS  — border style (border width)
+
+    If the spec does not carry a given property (e.g. the original field had
+    no background color), the entry PyPDFForm added is deleted so the viewer
+    uses its own neutral default instead of PyPDFForm's blue highlight.
+    """
+    spec_by_name: dict[str, dict] = {s["name"]: s for s in field_specs}
+
+    reader = PdfReader(BytesIO(output_bytes))
+    writer = PdfWriter()
+    writer.append(reader)
+
+    for page in writer.pages:
+        annots = page.get("/Annots")
+        if not annots:
+            continue
+        for ref in annots:
+            try:
+                a = ref.get_object()
+            except Exception:
+                continue
+            if str(a.get("/Subtype", "")) != "/Widget":
+                continue
+            name_raw = a.get("/T")
+            if name_raw is None:
+                continue
+            name = str(name_raw).strip("()/")
+
+            spec = spec_by_name.get(name)
+            if spec is None:
+                continue
+
+            wt = spec.get("widget_type", "text")
+
+            # /DA — Default Appearance (text and dropdown only)
+            if wt in ("text", "dropdown"):
+                font = spec.get("font") or "Helv"
+                font_size = spec.get("font_size", 0)  # 0 = auto-fit; preserve it
+                fc = spec.get("font_color") or [0, 0, 0]
+                da_str = f"/{font} {font_size} Tf {fc[0]} {fc[1]} {fc[2]} rg"
+                a[NameObject("/DA")] = create_string_object(da_str)
+
+            # /Q — text alignment
+            if wt == "text" and "alignment" in spec:
+                a[NameObject("/Q")] = NumberObject(int(spec["alignment"]))
+
+            # /MK — background + border colors
+            has_bg = "bg_color" in spec
+            has_bc = "border_color" in spec
+            if has_bg or has_bc:
+                mk = DictionaryObject()
+                if has_bg:
+                    mk[NameObject("/BG")] = ArrayObject(
+                        [FloatObject(v) for v in spec["bg_color"]]
+                    )
+                if has_bc:
+                    mk[NameObject("/BC")] = ArrayObject(
+                        [FloatObject(v) for v in spec["border_color"]]
+                    )
+                a[NameObject("/MK")] = mk
+            elif "/MK" in a:
+                del a[NameObject("/MK")]
+
+            # /BS — border width
+            bw = spec.get("border_width")
+            if bw is not None:
+                bs = DictionaryObject()
+                bs[NameObject("/W")] = FloatObject(bw)
+                a[NameObject("/BS")] = bs
+            elif "/BS" in a:
+                del a[NameObject("/BS")]
+
+    buf = BytesIO()
+    writer.write(buf)
+    return buf.getvalue()
+
+
+# ---------------------------------------------------------------------------
 # AcroForm strip helper
 # ---------------------------------------------------------------------------
 
@@ -468,12 +837,14 @@ async def analyze_pdf(
             detail="Failed to parse PDF. The file may be encrypted or corrupted.",
         )
 
+    document_style = _derive_document_style(fields)
     logger.info(
-        "[PDF_FORM_EDITOR] analyze: %d pages, %d existing fields",
+        "[PDF_FORM_EDITOR] analyze: %d pages, %d existing fields, document_style=%s",
         len(pages),
         len(fields),
+        document_style,
     )
-    return {"pages": pages, "fields": fields}
+    return {"pages": pages, "fields": fields, "document_style": document_style}
 
 
 @router.post(
@@ -525,7 +896,11 @@ async def generate_pdf(
         clean_pdf_bytes = _strip_acroform_fields(pdf_bytes)
         wrapper = PdfWrapper(clean_pdf_bytes)
         wrapper.bulk_create_fields(field_objects)
-        output_bytes = _drop_widget_appearance_streams(wrapper.read())
+        output_bytes = wrapper.read()
+        # Override PyPDFForm's hardcoded defaults with the correct styles from
+        # the field specs before stripping appearance streams.
+        output_bytes = _apply_field_styles_from_specs(output_bytes, field_specs)
+        output_bytes = _drop_widget_appearance_streams(output_bytes)
         output = BytesIO()
         output.write(output_bytes)
         output.seek(0)

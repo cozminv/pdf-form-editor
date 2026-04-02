@@ -42,8 +42,22 @@ function uid() {
     : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
-function defaultField(widget_type, page_number, x, y, width, height) {
-  const base = { id: uid(), widget_type, name: `${widget_type}_${Date.now()}`, page_number, required: false, tooltip: '' };
+/**
+ * Build a new field object, seeding style properties from the document's
+ * dominant style so new fields visually match the existing ones by default.
+ * Any explicit style the user later sets in the properties panel overwrites
+ * these defaults because the field object is mutated via handleFieldChange.
+ */
+function defaultField(widget_type, page_number, x, y, width, height, documentStyle = {}) {
+  const base = {
+    id: uid(),
+    widget_type,
+    name: `${widget_type}_${Date.now()}`,
+    page_number,
+    required: false,
+    tooltip: '',
+    ...documentStyle,
+  };
   if (widget_type === 'checkbox') return { ...base, x, y, size: Math.min(width, height) };
   if (widget_type === 'radio')    return { ...base, x: [x], y: [y], size: Math.min(width, height) };
   return { ...base, x, y, width, height };
@@ -98,8 +112,11 @@ export default function PdfFormEditorPage() {
   const [pdfBytes, setPdfBytes]   = useState(null);
 
   // Pages and fields
-  const [pages, setPages]         = useState([]);
-  const [fields, setFields]       = useState([]);
+  const [pages, setPages]               = useState([]);
+  const [fields, setFields]             = useState([]);
+  // Dominant style inferred from the document's existing fields — used as
+  // defaults when the user adds a new field so it matches the document.
+  const [documentStyle, setDocumentStyle] = useState({});
 
   // Selection
   const [selectedIds, setSelectedIds] = useState(new Set());
@@ -164,6 +181,7 @@ export default function PdfFormEditorPage() {
     setAnalyzing(true);
     setFields([]);
     setPages([]);
+    setDocumentStyle({});
     setSelectedIds(new Set());
     setActiveTool(null);
 
@@ -180,6 +198,7 @@ export default function PdfFormEditorPage() {
       const result = await pdfFormEditorApi.analyzePdf(file);
       setPages(result.pages);
       setFields(result.fields.map((f) => ({ ...f, id: uid() })));
+      setDocumentStyle(result.document_style || {});
     } catch (err) {
       setError(err?.response?.data?.detail ?? err.message ?? 'Failed to analyze PDF.');
       setPdfFile(null);
@@ -232,11 +251,11 @@ export default function PdfFormEditorPage() {
         ),
       );
     } else {
-      const newField = defaultField(widget_type, page_number, x, y, width, height);
+      const newField = defaultField(widget_type, page_number, x, y, width, height, documentStyle);
       setFields((prev) => [...prev, newField]);
       setSelectedIds(new Set([newField.id]));
     }
-  }, [fields, selectedIds]);
+  }, [fields, selectedIds, documentStyle]);
 
   const handleFieldMove = useCallback((id, newX, newY, radioIdx) => {
     setFields((prev) =>
