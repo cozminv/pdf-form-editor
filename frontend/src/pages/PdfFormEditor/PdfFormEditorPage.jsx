@@ -284,6 +284,24 @@ export default function PdfFormEditorPage() {
     setSelectedIds(new Set());
   }, [selectedIds]);
 
+  /** Nudge selected field(s) in PDF space (points). dx → right, dy → up (PDF y-axis). */
+  const handleNudgeSelected = useCallback((dx, dy) => {
+    if (dx === 0 && dy === 0) return;
+    setFields((prev) =>
+      prev.map((f) => {
+        if (!selectedIds.has(f.id)) return f;
+        if (f.widget_type === 'radio' && Array.isArray(f.x) && Array.isArray(f.y)) {
+          return {
+            ...f,
+            x: f.x.map((vx) => vx + dx),
+            y: f.y.map((vy) => vy + dy),
+          };
+        }
+        return { ...f, x: f.x + dx, y: f.y + dy };
+      }),
+    );
+  }, [selectedIds]);
+
   // ── Merge ──────────────────────────────────────────────────────────────────
 
   const handleMerge = useCallback(() => {
@@ -387,15 +405,38 @@ export default function PdfFormEditorPage() {
   // ── Active tool deselects on Escape ───────────────────────────────────────
 
   useEffect(() => {
+    function isEditableEventTarget(target) {
+      if (!target || typeof target !== 'object') return false;
+      if (target.isContentEditable) return true;
+      const tag = (target.tagName || '').toLowerCase();
+      return tag === 'input' || tag === 'textarea' || tag === 'select';
+    }
+
     function onKey(e) {
       if (e.key === 'Escape') { setActiveTool(null); setSelectedIds(new Set()); }
       if ((e.key === 'Delete' || e.key === 'Backspace') && selectedIds.size > 0 && e.target.tagName === 'BODY') {
         handleDelete();
       }
+
+      if (selectedIds.size === 0) return;
+      if (isEditableEventTarget(e.target)) return;
+
+      const step = e.shiftKey ? 10 : 1;
+      let dx = 0;
+      let dy = 0;
+      switch (e.key) {
+        case 'ArrowLeft': dx = -step; break;
+        case 'ArrowRight': dx = step; break;
+        case 'ArrowUp': dy = step; break;
+        case 'ArrowDown': dy = -step; break;
+        default: return;
+      }
+      e.preventDefault();
+      handleNudgeSelected(dx, dy);
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [selectedIds, handleDelete]);
+  }, [selectedIds, handleDelete, handleNudgeSelected]);
 
   // ── Derived ────────────────────────────────────────────────────────────────
 
