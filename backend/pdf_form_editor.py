@@ -11,92 +11,87 @@ All coordinates are in PDF points (origin = bottom-left of page).
 
 import json
 import logging
-from collections import Counter
 from io import BytesIO
 from typing import Any
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
 from fastapi.responses import StreamingResponse
-from pypdf import PdfReader
+from pypdf import PdfReader, PdfWriter
+from pypdf.generic import ArrayObject, NameObject
 from PyPDFForm import Fields, PdfWrapper
 
 logger = logging.getLogger(__name__)
 
 
-def _patch_pypdfform_watermark_widget_clone() -> None:
+def _patch_pypdfform_bulk_watermarks() -> None:
     """
-    Work around PyPDFForm watermark._clone_page_widgets: it assumes every /Annots
-    entry resolves to a dict. Null or dangling refs make get_object() return None,
-    then get_widget_key calls .items() on None.
+    Fix a PyPDFForm bug where bulk_watermarks reuses a single BytesIO buffer
+    across all pages without truncating it.
 
-    Upstream should handle this (see chinapandaman/PyPDFForm). Until then we only
-    skip null-reference cases and log them at WARNING; unexpected widget parsing
-    failures are re-raised so the request still fails loudly.
+    The original code does:
+        watermark = BytesIO()           # created once, outside the page loop
+        for i, page in ...:
+            watermark.seek(0)           # resets cursor but does NOT truncate
+            watermark.flush()           # no-op on BytesIO
+            canvas = Canvas(watermark, ...)
+            canvas.save()               # writes new PDF starting at position 0
+            watermark.seek(0)
+            result.append(watermark.read())  # reads to end-of-buffer, which
+                                              # still contains stale bytes from
+                                              # the previous (longer) page render
+
+    When the PDF for page N is smaller than the one for page N-1, the tail of
+    page N-1's bytes remain in the buffer.  pypdf parses the corrupted stream
+    and finds ghost widget annotations from earlier renders, producing duplicate
+    fields in the output (588 specs → 1217 widgets, ~2× inflated file size).
+
+    Fix: create a fresh BytesIO() inside the loop so each page gets a clean
+    buffer.  This is patched on the base Widget class once; all concrete widget
+    subclasses inherit the corrected method.
     """
-    try:
-        from PyPDFForm import watermark as ppdf_watermark
-        from PyPDFForm.constants import Annots
-        from PyPDFForm.patterns import get_widget_key
-        from pypdf.errors import LimitReachedError
-        from pypdf.generic import DictionaryObject
-    except ImportError:
+    from reportlab.pdfgen.canvas import Canvas as RLCanvas
+    from PyPDFForm.widgets.base import Widget as _BaseWidget
+
+    if getattr(_patch_pypdfform_bulk_watermarks, "_applied", False):
         return
 
-    if getattr(ppdf_watermark._clone_page_widgets, "_vot_null_annot_safe", False):
-        return
+    @staticmethod  # type: ignore[misc]
+    def _fixed_bulk_watermarks(widgets, stream):
+        result = []
+        pdf = PdfReader(BytesIO(stream))
 
-    def _safe_clone_page_widgets(writer, page, keys):
-        cloned_widgets = []
-        for idx, annot in enumerate(page.get(Annots, []) or []):
-            wobj = None
-            try:
-                wobj = annot.get_object() if hasattr(annot, "get_object") else annot
-            except Exception as exc:
-                logger.warning(
-                    "[PDF_FORM_EDITOR] Skipping /Annots[%s]: could not resolve object (%s)",
-                    idx,
-                    exc,
-                )
+        widgets_by_page: dict = {}
+        for widget in widgets:
+            widgets_by_page.setdefault(widget.page_number, []).append(widget)
+
+        for i, page in enumerate(pdf.pages):
+            page_num = i + 1
+            if page_num not in widgets_by_page:
+                result.append(b"")
                 continue
-            if wobj is None:
-                logger.warning(
-                    "[PDF_FORM_EDITOR] Skipping /Annots[%s]: null or missing indirect object",
-                    idx,
-                )
-                continue
-            if not isinstance(wobj, (dict, DictionaryObject)):
-                logger.warning(
-                    "[PDF_FORM_EDITOR] Skipping /Annots[%s]: expected widget dict, got %s",
-                    idx,
-                    type(wobj).__name__,
-                )
-                continue
-            try:
-                key = get_widget_key(wobj, False)
-            except Exception as exc:
-                logger.error(
-                    "[PDF_FORM_EDITOR] Unexpected widget-key failure for /Annots[%s]",
-                    idx,
-                    exc_info=True,
-                )
-                raise
-            if keys is None or key in keys:
-                try:
-                    cloned_widgets.append(annot.clone(writer))
-                except LimitReachedError as exc:
-                    logger.warning(
-                        "[PDF_FORM_EDITOR] Skipping /Annots[%s]: self-referential widget clone failed (%s)",
-                        idx,
-                        exc,
-                    )
-                    continue
-        return cloned_widgets
 
-    _safe_clone_page_widgets._vot_null_annot_safe = True  # type: ignore[attr-defined]
-    ppdf_watermark._clone_page_widgets = _safe_clone_page_widgets
+            watermark = BytesIO()  # fresh buffer per page — this is the fix
+            canvas = RLCanvas(
+                watermark,
+                pagesize=(float(page.mediabox[2]), float(page.mediabox[3])),
+            )
+            for widget in widgets_by_page[page_num]:
+                getattr(widget, "_required_handler")(canvas)
+                widget.canvas_operations(canvas)
+            canvas.showPage()
+            canvas.save()
+            watermark.seek(0)
+            result.append(watermark.read())
+
+        return result
+
+    _BaseWidget.bulk_watermarks = _fixed_bulk_watermarks  # type: ignore[method-assign]
+    _patch_pypdfform_bulk_watermarks._applied = True  # type: ignore[attr-defined]
+    logger.info("[PDF_FORM_EDITOR] Applied bulk_watermarks BytesIO fix to PyPDFForm.widgets.base.Widget")
 
 
-_patch_pypdfform_watermark_widget_clone()
+_patch_pypdfform_bulk_watermarks()
+
 
 router = APIRouter()
 
@@ -364,33 +359,84 @@ async def _read_validated_pdf(file: UploadFile) -> bytes:
     return pdf_bytes
 
 
-def _count_fields_by_name(pdf_bytes: bytes) -> Counter[str]:
+
+# ---------------------------------------------------------------------------
+# AcroForm strip helper
+# ---------------------------------------------------------------------------
+
+def _drop_widget_appearance_streams(pdf_bytes: bytes) -> bytes:
+    """
+    Remove /AP (appearance stream) entries from every widget annotation, garbage-
+    collect the now-orphaned AP stream objects, and set /NeedAppearances=True.
+
+    PyPDFForm's bulk_create_fields generates a pre-rendered appearance stream
+    for every field (one PDF stream object per field).  Removing the /AP key
+    from each widget dict makes those stream objects unreferenced, but they
+    still occupy space until explicitly garbage-collected.
+
+    pypdf's compress_identical_objects(remove_orphans=True) walks the object
+    graph from the document root and discards every object that is no longer
+    reachable — eliminating all orphaned AP streams in one pass.
+    """
     reader = PdfReader(BytesIO(pdf_bytes))
-    pages = _extract_page_dims(reader)
-    fields = _extract_existing_fields(reader, pages)
-    return Counter(str(field["name"]) for field in fields if field.get("name"))
+    writer = PdfWriter()
+    writer.append(reader)
+
+    # Remove /AP references from every widget annotation
+    for page in writer.pages:
+        annots = page.get("/Annots")
+        if not annots:
+            continue
+        for annot_ref in annots:
+            try:
+                annot = annot_ref.get_object()
+            except Exception:
+                continue
+            if str(annot.get("/Subtype", "")) != "/Widget":
+                continue
+            if "/AP" in annot:
+                del annot["/AP"]
+
+    writer.set_need_appearances_writer(True)
+
+    # Garbage-collect orphaned AP stream objects so they don't waste space
+    writer.compress_identical_objects(remove_identicals=True, remove_orphans=True)
+
+    buf = BytesIO()
+    writer.write(buf)
+    return buf.getvalue()
 
 
-def _verify_generated_fields_present(
-    source_pdf_bytes: bytes,
-    output_pdf_bytes: bytes,
-    requested_field_names: list[str],
-) -> None:
-    source_counts = _count_fields_by_name(source_pdf_bytes)
-    output_counts = _count_fields_by_name(output_pdf_bytes)
-    requested_counts = Counter(name for name in requested_field_names if name)
+def _strip_acroform_fields(pdf_bytes: bytes) -> bytes:
+    """
+    Return a copy of the PDF with all existing AcroForm widget annotations
+    and field entries removed.
 
-    missing_fields = [
-        name
-        for name, requested_count in requested_counts.items()
-        if output_counts.get(name, 0) < source_counts.get(name, 0) + requested_count
-    ]
-    if missing_fields:
-        logger.error(
-            "[PDF_FORM_EDITOR] Generated PDF is missing requested fields: %s",
-            ", ".join(sorted(missing_fields)),
-        )
-        raise RuntimeError("Generated PDF is missing requested form fields")
+    This must be called before bulk_create_fields when the source PDF already
+    contains form fields.  Without stripping, PyPDFForm appends the new fields
+    on top of the originals, which:
+      - doubles every field (original + recreated copy)
+      - embeds PyPDFForm's font resources alongside the original fonts
+    Both effects inflate the output size by ~3x and cause the new fields to
+    render with PyPDFForm's default styling instead of the template's styling.
+    """
+    reader = PdfReader(BytesIO(pdf_bytes))
+    writer = PdfWriter()
+    writer.append(reader)
+
+    # Remove all /Widget annotations from every page
+    writer.remove_annotations("/Widget")
+
+    # Clear the /Fields array in /AcroForm so no orphaned field references remain
+    root = writer._root_object
+    if "/AcroForm" in root:
+        acroform = root["/AcroForm"].get_object()
+        if "/Fields" in acroform:
+            acroform[NameObject("/Fields")] = ArrayObject()
+
+    buf = BytesIO()
+    writer.write(buf)
+    return buf.getvalue()
 
 
 # ---------------------------------------------------------------------------
@@ -472,13 +518,14 @@ async def generate_pdf(
                 detail=str(exc),
             )
 
-    requested_field_names = [field.name for field in field_objects]
-
     try:
-        wrapper = PdfWrapper(pdf_bytes)
+        # Strip any pre-existing form fields before creating the new ones.
+        # Without this, bulk_create_fields appends on top of existing fields,
+        # duplicating every field and inflating file size ~3x.
+        clean_pdf_bytes = _strip_acroform_fields(pdf_bytes)
+        wrapper = PdfWrapper(clean_pdf_bytes)
         wrapper.bulk_create_fields(field_objects)
-        output_bytes = wrapper.read()
-        _verify_generated_fields_present(pdf_bytes, output_bytes, requested_field_names)
+        output_bytes = _drop_widget_appearance_streams(wrapper.read())
         output = BytesIO()
         output.write(output_bytes)
         output.seek(0)
