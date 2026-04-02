@@ -1,0 +1,38 @@
+# Build context for docker-compose (context: ./pdf-form-editor/frontend)
+# Root .dockerignore does not apply — this file must live here.
+
+# Dependencies (reinstalled via npm install in the image)
+node_modules/
+
+# Build outputs & caches
+build/
+dist/
+out/
+.next/
+.turbo/
+.parcel-cache/
+.cache/
+.vite/
+coverage/
+.nyc_output/
+storybook-static/
+
+# Git & IDE
+.git/
+.gitignore
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Env & secrets (compose / CI inject vars; do not bake local secrets)
+.env
+.env.local
+.env.*.local
+
+# Logs & OS noise
+*.log
+logs/
+Thumbs.db
+desktop.ini
+.DS_Store
