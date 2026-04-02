@@ -8,9 +8,24 @@
  * so values stay in [r,g,b] 0-1 tuple form required by PyPDFForm.
  */
 
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import FieldMappingSection from './FieldMappingSection';
+
+const PANEL_WIDTH_STORAGE_KEY = 'pdfFormEditor.fieldPropertiesPanelWidth';
+const DEFAULT_PANEL_WIDTH = 360;
+const MIN_PANEL_WIDTH = 280;
+const MAX_PANEL_WIDTH = 720;
+
+function readStoredPanelWidth() {
+  try {
+    const v = parseInt(localStorage.getItem(PANEL_WIDTH_STORAGE_KEY), 10);
+    if (Number.isFinite(v) && v >= MIN_PANEL_WIDTH && v <= MAX_PANEL_WIDTH) return v;
+  } catch {
+    /* ignore */
+  }
+  return DEFAULT_PANEL_WIDTH;
+}
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -29,13 +44,47 @@ function rgb01ToHex(arr) {
 
 // ── Primitive field controls ─────────────────────────────────────────────────
 
-function Row({ label, children, isDark }) {
+function Row({ label, children, isDark, fullWidth }) {
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 2, marginBottom: 10 }}>
+    <div
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 2,
+        gridColumn: fullWidth ? '1 / -1' : undefined,
+      }}
+    >
       <label style={{ fontSize: 11, color: isDark ? '#94a3b8' : '#64748b', fontWeight: 500, textTransform: 'uppercase', letterSpacing: 0.4 }}>
         {label}
       </label>
       {children}
+    </div>
+  );
+}
+
+/** Full-width section with an inner two-column grid; use dividerTop for a minimal line above. */
+function FieldGroup({ children, isDark, dividerTop }) {
+  const line = isDark ? '#334155' : '#e2e8f0';
+  return (
+    <div
+      style={{
+        gridColumn: '1 / -1',
+        ...(dividerTop
+          ? { marginTop: 6, paddingTop: 10, borderTop: `1px solid ${line}` }
+          : {}),
+      }}
+    >
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: '1fr 1fr',
+          columnGap: 10,
+          rowGap: 8,
+          alignContent: 'start',
+        }}
+      >
+        {children}
+      </div>
     </div>
   );
 }
@@ -110,50 +159,52 @@ function ColorInput({ value, onChange, isDark }) {
   );
 }
 
-// ── Common fields ─────────────────────────────────────────────────────────────
-
-function CommonFields({ field, onChange, isDark }) {
-  return (
-    <>
-      <Row label="Field name" isDark={isDark}>
-        <TextInput value={field.name} onChange={(v) => onChange('name', v)} placeholder="field_name" isDark={isDark} />
-      </Row>
-      <Row label="Tooltip" isDark={isDark}>
-        <TextInput value={field.tooltip} onChange={(v) => onChange('tooltip', v)} placeholder="Optional tooltip" isDark={isDark} />
-      </Row>
-      <Row label="Required" isDark={isDark}>
-        <Toggle value={!!field.required} onChange={(v) => onChange('required', v)} isDark={isDark} />
-      </Row>
-    </>
-  );
-}
-
 // ── Type-specific fields ──────────────────────────────────────────────────────
 
 function TextFields({ field, onChange, isDark }) {
   return (
     <>
-      <CommonFields field={field} onChange={onChange} isDark={isDark} />
-      <Row label="Width (pt)" isDark={isDark}><NumberInput value={field.width} onChange={(v) => onChange('width', v)} min={1} isDark={isDark} /></Row>
-      <Row label="Height (pt)" isDark={isDark}><NumberInput value={field.height} onChange={(v) => onChange('height', v)} min={1} isDark={isDark} /></Row>
-      <Row label="Font size" isDark={isDark}><NumberInput value={field.font_size} onChange={(v) => onChange('font_size', v)} min={4} isDark={isDark} /></Row>
-      <Row label="Font color" isDark={isDark}><ColorInput value={field.font_color} onChange={(v) => onChange('font_color', v)} isDark={isDark} /></Row>
-      <Row label="Background" isDark={isDark}><ColorInput value={field.bg_color} onChange={(v) => onChange('bg_color', v)} isDark={isDark} /></Row>
-      <Row label="Border color" isDark={isDark}><ColorInput value={field.border_color} onChange={(v) => onChange('border_color', v)} isDark={isDark} /></Row>
-      <Row label="Border width" isDark={isDark}><NumberInput value={field.border_width} onChange={(v) => onChange('border_width', v)} min={0} step={0.5} isDark={isDark} /></Row>
-      <Row label="Alignment" isDark={isDark}>
-        <SelectInput value={String(field.alignment ?? 0)} onChange={(v) => onChange('alignment', v === null ? null : Number(v))}
-          isDark={isDark}
-          options={[{ v: '0', label: 'Left' }, { v: '1', label: 'Center' }, { v: '2', label: 'Right' }]}
-        />
-      </Row>
-      <Row label="Multiline" isDark={isDark}>
-        <Toggle value={!!field.multiline} onChange={(v) => onChange('multiline', v)} isDark={isDark} />
-      </Row>
-      <Row label="Max length" isDark={isDark}><NumberInput value={field.max_length} onChange={(v) => onChange('max_length', v)} min={1} step={1} isDark={isDark} /></Row>
-      <Row label="Comb (needs max length)" isDark={isDark}>
-        <Toggle value={!!field.comb} onChange={(v) => onChange('comb', v)} isDark={isDark} />
-      </Row>
+      <FieldGroup isDark={isDark}>
+        <Row label="Field name" isDark={isDark}>
+          <TextInput value={field.name} onChange={(v) => onChange('name', v)} placeholder="field_name" isDark={isDark} />
+        </Row>
+        <Row label="Tooltip" isDark={isDark}>
+          <TextInput value={field.tooltip} onChange={(v) => onChange('tooltip', v)} placeholder="Optional tooltip" isDark={isDark} />
+        </Row>
+      </FieldGroup>
+      <FieldGroup isDark={isDark} dividerTop>
+        <Row label="Width (pt)" isDark={isDark}><NumberInput value={field.width} onChange={(v) => onChange('width', v)} min={1} isDark={isDark} /></Row>
+        <Row label="Height (pt)" isDark={isDark}><NumberInput value={field.height} onChange={(v) => onChange('height', v)} min={1} isDark={isDark} /></Row>
+      </FieldGroup>
+      <FieldGroup isDark={isDark} dividerTop>
+        <Row label="Font size" isDark={isDark}><NumberInput value={field.font_size} onChange={(v) => onChange('font_size', v)} min={4} isDark={isDark} /></Row>
+        <Row label="Font color" isDark={isDark}><ColorInput value={field.font_color} onChange={(v) => onChange('font_color', v)} isDark={isDark} /></Row>
+      </FieldGroup>
+      <FieldGroup isDark={isDark} dividerTop>
+        <Row label="Border width" isDark={isDark}><NumberInput value={field.border_width} onChange={(v) => onChange('border_width', v)} min={0} step={0.5} isDark={isDark} /></Row>
+        <Row label="Border color" isDark={isDark}><ColorInput value={field.border_color} onChange={(v) => onChange('border_color', v)} isDark={isDark} /></Row>
+      </FieldGroup>
+      <FieldGroup isDark={isDark} dividerTop>
+        <Row label="Required" isDark={isDark}>
+          <Toggle value={!!field.required} onChange={(v) => onChange('required', v)} isDark={isDark} />
+        </Row>
+        <Row label="Background" isDark={isDark}><ColorInput value={field.bg_color} onChange={(v) => onChange('bg_color', v)} isDark={isDark} /></Row>
+      </FieldGroup>
+      <FieldGroup isDark={isDark} dividerTop>
+        <Row label="Alignment" isDark={isDark}>
+          <SelectInput value={String(field.alignment ?? 0)} onChange={(v) => onChange('alignment', v === null ? null : Number(v))}
+            isDark={isDark}
+            options={[{ v: '0', label: 'Left' }, { v: '1', label: 'Center' }, { v: '2', label: 'Right' }]}
+          />
+        </Row>
+        <Row label="Multiline" isDark={isDark}>
+          <Toggle value={!!field.multiline} onChange={(v) => onChange('multiline', v)} isDark={isDark} />
+        </Row>
+        <Row label="Max length" isDark={isDark}><NumberInput value={field.max_length} onChange={(v) => onChange('max_length', v)} min={1} step={1} isDark={isDark} /></Row>
+        <Row label="Comb (needs max length)" isDark={isDark}>
+          <Toggle value={!!field.comb} onChange={(v) => onChange('comb', v)} isDark={isDark} />
+        </Row>
+      </FieldGroup>
     </>
   );
 }
@@ -161,18 +212,34 @@ function TextFields({ field, onChange, isDark }) {
 function CheckboxFields({ field, onChange, isDark }) {
   return (
     <>
-      <CommonFields field={field} onChange={onChange} isDark={isDark} />
-      <Row label="Size (pt)" isDark={isDark}><NumberInput value={field.size} onChange={(v) => onChange('size', v)} min={4} isDark={isDark} /></Row>
-      <Row label="Button style" isDark={isDark}>
-        <SelectInput value={field.button_style ?? ''} onChange={(v) => onChange('button_style', v)}
-          isDark={isDark}
-          options={[{ v: '', label: 'Default' }, { v: 'check', label: 'Check' }, { v: 'circle', label: 'Circle' }, { v: 'cross', label: 'Cross' }]}
-        />
-      </Row>
-      <Row label="Tick color" isDark={isDark}><ColorInput value={field.tick_color} onChange={(v) => onChange('tick_color', v)} isDark={isDark} /></Row>
-      <Row label="Background" isDark={isDark}><ColorInput value={field.bg_color} onChange={(v) => onChange('bg_color', v)} isDark={isDark} /></Row>
-      <Row label="Border color" isDark={isDark}><ColorInput value={field.border_color} onChange={(v) => onChange('border_color', v)} isDark={isDark} /></Row>
-      <Row label="Border width" isDark={isDark}><NumberInput value={field.border_width} onChange={(v) => onChange('border_width', v)} min={0} step={0.5} isDark={isDark} /></Row>
+      <FieldGroup isDark={isDark}>
+        <Row label="Field name" isDark={isDark}>
+          <TextInput value={field.name} onChange={(v) => onChange('name', v)} placeholder="field_name" isDark={isDark} />
+        </Row>
+        <Row label="Tooltip" isDark={isDark}>
+          <TextInput value={field.tooltip} onChange={(v) => onChange('tooltip', v)} placeholder="Optional tooltip" isDark={isDark} />
+        </Row>
+      </FieldGroup>
+      <FieldGroup isDark={isDark} dividerTop>
+        <Row label="Required" isDark={isDark}>
+          <Toggle value={!!field.required} onChange={(v) => onChange('required', v)} isDark={isDark} />
+        </Row>
+        <Row label="Background" isDark={isDark}><ColorInput value={field.bg_color} onChange={(v) => onChange('bg_color', v)} isDark={isDark} /></Row>
+      </FieldGroup>
+      <FieldGroup isDark={isDark} dividerTop>
+        <Row label="Border width" isDark={isDark}><NumberInput value={field.border_width} onChange={(v) => onChange('border_width', v)} min={0} step={0.5} isDark={isDark} /></Row>
+        <Row label="Border color" isDark={isDark}><ColorInput value={field.border_color} onChange={(v) => onChange('border_color', v)} isDark={isDark} /></Row>
+      </FieldGroup>
+      <FieldGroup isDark={isDark} dividerTop>
+        <Row label="Size (pt)" isDark={isDark}><NumberInput value={field.size} onChange={(v) => onChange('size', v)} min={4} isDark={isDark} /></Row>
+        <Row label="Button style" isDark={isDark}>
+          <SelectInput value={field.button_style ?? ''} onChange={(v) => onChange('button_style', v)}
+            isDark={isDark}
+            options={[{ v: '', label: 'Default' }, { v: 'check', label: 'Check' }, { v: 'circle', label: 'Circle' }, { v: 'cross', label: 'Cross' }]}
+          />
+        </Row>
+        <Row label="Tick color" isDark={isDark} fullWidth><ColorInput value={field.tick_color} onChange={(v) => onChange('tick_color', v)} isDark={isDark} /></Row>
+      </FieldGroup>
     </>
   );
 }
@@ -192,23 +259,43 @@ function DropdownFields({ field, onChange, isDark }) {
 
   return (
     <>
-      <CommonFields field={field} onChange={onChange} isDark={isDark} />
-      <Row label="Width (pt)" isDark={isDark}><NumberInput value={field.width} onChange={(v) => onChange('width', v)} min={1} isDark={isDark} /></Row>
-      <Row label="Height (pt)" isDark={isDark}><NumberInput value={field.height} onChange={(v) => onChange('height', v)} min={1} isDark={isDark} /></Row>
-      <Row label="Options (one per line, display|export)" isDark={isDark}>
-        <textarea
-          value={optionsText}
-          onChange={(e) => handleOptionsChange(e.target.value)}
-          rows={5}
-          placeholder="Option 1&#10;Display|export_value"
-          style={{ ...inputStyle(isDark), resize: 'vertical', fontFamily: 'monospace', fontSize: 11 }}
-        />
-      </Row>
-      <Row label="Font size" isDark={isDark}><NumberInput value={field.font_size} onChange={(v) => onChange('font_size', v)} min={4} isDark={isDark} /></Row>
-      <Row label="Font color" isDark={isDark}><ColorInput value={field.font_color} onChange={(v) => onChange('font_color', v)} isDark={isDark} /></Row>
-      <Row label="Background" isDark={isDark}><ColorInput value={field.bg_color} onChange={(v) => onChange('bg_color', v)} isDark={isDark} /></Row>
-      <Row label="Border color" isDark={isDark}><ColorInput value={field.border_color} onChange={(v) => onChange('border_color', v)} isDark={isDark} /></Row>
-      <Row label="Border width" isDark={isDark}><NumberInput value={field.border_width} onChange={(v) => onChange('border_width', v)} min={0} step={0.5} isDark={isDark} /></Row>
+      <FieldGroup isDark={isDark}>
+        <Row label="Field name" isDark={isDark}>
+          <TextInput value={field.name} onChange={(v) => onChange('name', v)} placeholder="field_name" isDark={isDark} />
+        </Row>
+        <Row label="Tooltip" isDark={isDark}>
+          <TextInput value={field.tooltip} onChange={(v) => onChange('tooltip', v)} placeholder="Optional tooltip" isDark={isDark} />
+        </Row>
+      </FieldGroup>
+      <FieldGroup isDark={isDark} dividerTop>
+        <Row label="Width (pt)" isDark={isDark}><NumberInput value={field.width} onChange={(v) => onChange('width', v)} min={1} isDark={isDark} /></Row>
+        <Row label="Height (pt)" isDark={isDark}><NumberInput value={field.height} onChange={(v) => onChange('height', v)} min={1} isDark={isDark} /></Row>
+      </FieldGroup>
+      <FieldGroup isDark={isDark} dividerTop>
+        <Row label="Options (one per line, display|export)" isDark={isDark} fullWidth>
+          <textarea
+            value={optionsText}
+            onChange={(e) => handleOptionsChange(e.target.value)}
+            rows={5}
+            placeholder="Option 1&#10;Display|export_value"
+            style={{ ...inputStyle(isDark), resize: 'vertical', fontFamily: 'monospace', fontSize: 11 }}
+          />
+        </Row>
+      </FieldGroup>
+      <FieldGroup isDark={isDark} dividerTop>
+        <Row label="Font size" isDark={isDark}><NumberInput value={field.font_size} onChange={(v) => onChange('font_size', v)} min={4} isDark={isDark} /></Row>
+        <Row label="Font color" isDark={isDark}><ColorInput value={field.font_color} onChange={(v) => onChange('font_color', v)} isDark={isDark} /></Row>
+      </FieldGroup>
+      <FieldGroup isDark={isDark} dividerTop>
+        <Row label="Border width" isDark={isDark}><NumberInput value={field.border_width} onChange={(v) => onChange('border_width', v)} min={0} step={0.5} isDark={isDark} /></Row>
+        <Row label="Border color" isDark={isDark}><ColorInput value={field.border_color} onChange={(v) => onChange('border_color', v)} isDark={isDark} /></Row>
+      </FieldGroup>
+      <FieldGroup isDark={isDark} dividerTop>
+        <Row label="Required" isDark={isDark}>
+          <Toggle value={!!field.required} onChange={(v) => onChange('required', v)} isDark={isDark} />
+        </Row>
+        <Row label="Background" isDark={isDark}><ColorInput value={field.bg_color} onChange={(v) => onChange('bg_color', v)} isDark={isDark} /></Row>
+      </FieldGroup>
     </>
   );
 }
@@ -216,30 +303,46 @@ function DropdownFields({ field, onChange, isDark }) {
 function RadioFields({ field, onChange, isDark }) {
   return (
     <>
-      <CommonFields field={field} onChange={onChange} isDark={isDark} />
-      <Row label="Size (pt)" isDark={isDark}><NumberInput value={field.size} onChange={(v) => onChange('size', v)} min={4} isDark={isDark} /></Row>
-      <Row label="Shape" isDark={isDark}>
-        <SelectInput value={field.shape ?? 'circle'} onChange={(v) => onChange('shape', v)}
-          isDark={isDark}
-          options={[{ v: 'circle', label: 'Circle' }, { v: 'square', label: 'Square' }]}
-        />
-      </Row>
-      <Row label="Button style" isDark={isDark}>
-        <SelectInput value={field.button_style ?? ''} onChange={(v) => onChange('button_style', v)}
-          isDark={isDark}
-          options={[{ v: '', label: 'Default' }, { v: 'check', label: 'Check' }, { v: 'circle', label: 'Circle' }, { v: 'cross', label: 'Cross' }]}
-        />
-      </Row>
-      <Row label="Tick color" isDark={isDark}><ColorInput value={field.tick_color} onChange={(v) => onChange('tick_color', v)} isDark={isDark} /></Row>
-      <Row label="Background" isDark={isDark}><ColorInput value={field.bg_color} onChange={(v) => onChange('bg_color', v)} isDark={isDark} /></Row>
-      <Row label="Border color" isDark={isDark}><ColorInput value={field.border_color} onChange={(v) => onChange('border_color', v)} isDark={isDark} /></Row>
-      <Row label="Border width" isDark={isDark}><NumberInput value={field.border_width} onChange={(v) => onChange('border_width', v)} min={0} step={0.5} isDark={isDark} /></Row>
-      <Row label="Radio buttons (count)" isDark={isDark}>
-        <span style={{ fontSize: 11, color: isDark ? '#94a3b8' : '#64748b' }}>
-          {Array.isArray(field.x) ? field.x.length : 1} button(s).
-          Place additional buttons by clicking the canvas with Radio tool active.
-        </span>
-      </Row>
+      <FieldGroup isDark={isDark}>
+        <Row label="Field name" isDark={isDark}>
+          <TextInput value={field.name} onChange={(v) => onChange('name', v)} placeholder="field_name" isDark={isDark} />
+        </Row>
+        <Row label="Tooltip" isDark={isDark}>
+          <TextInput value={field.tooltip} onChange={(v) => onChange('tooltip', v)} placeholder="Optional tooltip" isDark={isDark} />
+        </Row>
+      </FieldGroup>
+      <FieldGroup isDark={isDark} dividerTop>
+        <Row label="Required" isDark={isDark}>
+          <Toggle value={!!field.required} onChange={(v) => onChange('required', v)} isDark={isDark} />
+        </Row>
+        <Row label="Background" isDark={isDark}><ColorInput value={field.bg_color} onChange={(v) => onChange('bg_color', v)} isDark={isDark} /></Row>
+      </FieldGroup>
+      <FieldGroup isDark={isDark} dividerTop>
+        <Row label="Border width" isDark={isDark}><NumberInput value={field.border_width} onChange={(v) => onChange('border_width', v)} min={0} step={0.5} isDark={isDark} /></Row>
+        <Row label="Border color" isDark={isDark}><ColorInput value={field.border_color} onChange={(v) => onChange('border_color', v)} isDark={isDark} /></Row>
+      </FieldGroup>
+      <FieldGroup isDark={isDark} dividerTop>
+        <Row label="Size (pt)" isDark={isDark}><NumberInput value={field.size} onChange={(v) => onChange('size', v)} min={4} isDark={isDark} /></Row>
+        <Row label="Shape" isDark={isDark}>
+          <SelectInput value={field.shape ?? 'circle'} onChange={(v) => onChange('shape', v)}
+            isDark={isDark}
+            options={[{ v: 'circle', label: 'Circle' }, { v: 'square', label: 'Square' }]}
+          />
+        </Row>
+        <Row label="Button style" isDark={isDark}>
+          <SelectInput value={field.button_style ?? ''} onChange={(v) => onChange('button_style', v)}
+            isDark={isDark}
+            options={[{ v: '', label: 'Default' }, { v: 'check', label: 'Check' }, { v: 'circle', label: 'Circle' }, { v: 'cross', label: 'Cross' }]}
+          />
+        </Row>
+        <Row label="Tick color" isDark={isDark}><ColorInput value={field.tick_color} onChange={(v) => onChange('tick_color', v)} isDark={isDark} /></Row>
+        <Row label="Radio buttons (count)" isDark={isDark} fullWidth>
+          <span style={{ fontSize: 11, color: isDark ? '#94a3b8' : '#64748b' }}>
+            {Array.isArray(field.x) ? field.x.length : 1} button(s).
+            Place additional buttons by clicking the canvas with Radio tool active.
+          </span>
+        </Row>
+      </FieldGroup>
     </>
   );
 }
@@ -247,9 +350,24 @@ function RadioFields({ field, onChange, isDark }) {
 function ImageFields({ field, onChange, isDark }) {
   return (
     <>
-      <CommonFields field={field} onChange={onChange} isDark={isDark} />
-      <Row label="Width (pt)" isDark={isDark}><NumberInput value={field.width} onChange={(v) => onChange('width', v)} min={1} isDark={isDark} /></Row>
-      <Row label="Height (pt)" isDark={isDark}><NumberInput value={field.height} onChange={(v) => onChange('height', v)} min={1} isDark={isDark} /></Row>
+      <FieldGroup isDark={isDark}>
+        <Row label="Field name" isDark={isDark}>
+          <TextInput value={field.name} onChange={(v) => onChange('name', v)} placeholder="field_name" isDark={isDark} />
+        </Row>
+        <Row label="Tooltip" isDark={isDark}>
+          <TextInput value={field.tooltip} onChange={(v) => onChange('tooltip', v)} placeholder="Optional tooltip" isDark={isDark} />
+        </Row>
+      </FieldGroup>
+      <FieldGroup isDark={isDark} dividerTop>
+        <Row label="Required" isDark={isDark}>
+          <Toggle value={!!field.required} onChange={(v) => onChange('required', v)} isDark={isDark} />
+        </Row>
+        <Row label="Background" isDark={isDark}><ColorInput value={field.bg_color} onChange={(v) => onChange('bg_color', v)} isDark={isDark} /></Row>
+      </FieldGroup>
+      <FieldGroup isDark={isDark} dividerTop>
+        <Row label="Width (pt)" isDark={isDark}><NumberInput value={field.width} onChange={(v) => onChange('width', v)} min={1} isDark={isDark} /></Row>
+        <Row label="Height (pt)" isDark={isDark}><NumberInput value={field.height} onChange={(v) => onChange('height', v)} min={1} isDark={isDark} /></Row>
+      </FieldGroup>
     </>
   );
 }
@@ -257,9 +375,24 @@ function ImageFields({ field, onChange, isDark }) {
 function SignatureFields({ field, onChange, isDark }) {
   return (
     <>
-      <CommonFields field={field} onChange={onChange} isDark={isDark} />
-      <Row label="Width (pt)" isDark={isDark}><NumberInput value={field.width} onChange={(v) => onChange('width', v)} min={1} isDark={isDark} /></Row>
-      <Row label="Height (pt)" isDark={isDark}><NumberInput value={field.height} onChange={(v) => onChange('height', v)} min={1} isDark={isDark} /></Row>
+      <FieldGroup isDark={isDark}>
+        <Row label="Field name" isDark={isDark}>
+          <TextInput value={field.name} onChange={(v) => onChange('name', v)} placeholder="field_name" isDark={isDark} />
+        </Row>
+        <Row label="Tooltip" isDark={isDark}>
+          <TextInput value={field.tooltip} onChange={(v) => onChange('tooltip', v)} placeholder="Optional tooltip" isDark={isDark} />
+        </Row>
+      </FieldGroup>
+      <FieldGroup isDark={isDark} dividerTop>
+        <Row label="Required" isDark={isDark}>
+          <Toggle value={!!field.required} onChange={(v) => onChange('required', v)} isDark={isDark} />
+        </Row>
+        <Row label="Background" isDark={isDark}><ColorInput value={field.bg_color} onChange={(v) => onChange('bg_color', v)} isDark={isDark} /></Row>
+      </FieldGroup>
+      <FieldGroup isDark={isDark} dividerTop>
+        <Row label="Width (pt)" isDark={isDark}><NumberInput value={field.width} onChange={(v) => onChange('width', v)} min={1} isDark={isDark} /></Row>
+        <Row label="Height (pt)" isDark={isDark}><NumberInput value={field.height} onChange={(v) => onChange('height', v)} min={1} isDark={isDark} /></Row>
+      </FieldGroup>
     </>
   );
 }
@@ -271,6 +404,16 @@ const TYPE_FORMS = {
   radio:     RadioFields,
   image:     ImageFields,
   signature: SignatureFields,
+};
+
+const RESIZE_HANDLE_W = 6;
+
+const gridStyle = {
+  display: 'grid',
+  gridTemplateColumns: '1fr 1fr',
+  columnGap: 10,
+  rowGap: 8,
+  alignContent: 'start',
 };
 
 // ── Panel ─────────────────────────────────────────────────────────────────────
@@ -286,6 +429,13 @@ export default function FieldPropertiesPanel({
   registry,
 }) {
   const [mappingOpen, setMappingOpen] = useState(false);
+  const [panelWidth, setPanelWidth] = useState(readStoredPanelWidth);
+  const dragRef = useRef({ active: false, startX: 0, startW: 0 });
+  const widthAtDragEndRef = useRef(panelWidth);
+
+  useEffect(() => {
+    widthAtDragEndRef.current = panelWidth;
+  }, [panelWidth]);
 
   const onChange = useCallback(
     (key, value) => onFieldChange(field.id, key, value),
@@ -294,81 +444,154 @@ export default function FieldPropertiesPanel({
 
   const TypeForm = TYPE_FORMS[field.widget_type] ?? TextFields;
 
+  const handleResizePointerDown = useCallback((e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    dragRef.current = { active: true, startX: e.clientX, startW: panelWidth };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  }, [panelWidth]);
+
+  const handleResizePointerMove = useCallback((e) => {
+    if (!dragRef.current.active) return;
+    const { startX, startW } = dragRef.current;
+    const next = startW + (startX - e.clientX);
+    const clamped = Math.min(MAX_PANEL_WIDTH, Math.max(MIN_PANEL_WIDTH, next));
+    widthAtDragEndRef.current = clamped;
+    setPanelWidth(clamped);
+  }, []);
+
+  const handleResizePointerUp = useCallback((e) => {
+    if (!dragRef.current.active) return;
+    dragRef.current.active = false;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
+    try {
+      localStorage.setItem(PANEL_WIDTH_STORAGE_KEY, String(widthAtDragEndRef.current));
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  const borderColor = isDark ? '#334155' : '#e2e8f0';
+  const handleIdleBg = isDark ? '#1e293b' : '#e2e8f0';
+  const handleHoverBg = isDark ? '#334155' : '#cbd5e1';
+
   return (
     <div
       style={{
-        width: 240,
-        minWidth: 240,
-        borderLeft: `1px solid ${isDark ? '#334155' : '#e2e8f0'}`,
-        padding: 16,
-        overflowY: 'auto',
-        background: isDark ? '#0f172a' : '#fff',
         display: 'flex',
-        flexDirection: 'column',
+        flexDirection: 'row',
         flexShrink: 0,
+        alignSelf: 'stretch',
+        minHeight: 0,
+        borderLeft: `1px solid ${borderColor}`,
+        background: isDark ? '#0f172a' : '#fff',
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
-        <span style={{ fontSize: 12, fontWeight: 700, color: isDark ? '#e2e8f0' : '#1e293b', textTransform: 'uppercase', letterSpacing: 0.5 }}>
-          {field.widget_type} field
-        </span>
-        <button
-          onClick={() => onDelete(field.id)}
-          title="Delete field"
-          style={{
-            display: 'flex', alignItems: 'center', gap: 3,
-            padding: '2px 7px', borderRadius: 4,
-            border: '1px solid #f87171', background: 'transparent',
-            color: isDark ? '#fca5a5' : '#dc2626', fontSize: 11, cursor: 'pointer',
-          }}
-        >
-          Delete
-        </button>
-      </div>
+      {/* Drag to resize panel width (toward canvas = wider panel) */}
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize properties panel"
+        title="Drag to resize panel"
+        onPointerDown={handleResizePointerDown}
+        onPointerMove={handleResizePointerMove}
+        onPointerUp={handleResizePointerUp}
+        onPointerCancel={handleResizePointerUp}
+        style={{
+          width: RESIZE_HANDLE_W,
+          flexShrink: 0,
+          cursor: 'col-resize',
+          touchAction: 'none',
+          background: handleIdleBg,
+          borderRight: `1px solid ${borderColor}`,
+        }}
+        onMouseEnter={(e) => { e.currentTarget.style.background = handleHoverBg; }}
+        onMouseLeave={(e) => { e.currentTarget.style.background = handleIdleBg; }}
+      />
 
-      <TypeForm field={field} onChange={onChange} isDark={isDark} />
+      <div
+        style={{
+          width: panelWidth,
+          minWidth: MIN_PANEL_WIDTH,
+          maxWidth: MAX_PANEL_WIDTH,
+          padding: 16,
+          overflowY: 'auto',
+          overflowX: 'hidden',
+          display: 'flex',
+          flexDirection: 'column',
+          boxSizing: 'border-box',
+        }}
+      >
+        <div style={gridStyle}>
+          <div style={{ gridColumn: '1 / -1', display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+            <span style={{ fontSize: 12, fontWeight: 700, color: isDark ? '#e2e8f0' : '#1e293b', textTransform: 'uppercase', letterSpacing: 0.5 }}>
+              {field.widget_type} field
+            </span>
+            <button
+              type="button"
+              onClick={() => onDelete(field.id)}
+              title="Delete field"
+              style={{
+                display: 'flex', alignItems: 'center', gap: 3,
+                padding: '2px 7px', borderRadius: 4,
+                border: '1px solid #f87171', background: 'transparent',
+                color: isDark ? '#fca5a5' : '#dc2626', fontSize: 11, cursor: 'pointer',
+              }}
+            >
+              Delete
+            </button>
+          </div>
 
-      {/* Position info (read-only display) */}
-      <div style={{ marginTop: 8, paddingTop: 10, borderTop: `1px solid ${isDark ? '#334155' : '#f1f5f9'}` }}>
-        <span style={{ fontSize: 10, color: '#94a3b8', fontFamily: 'monospace' }}>
-          Page {field.page_number} · x={Math.round(field.x)} y={Math.round(field.y)}
-        </span>
-      </div>
+          <TypeForm field={field} onChange={onChange} isDark={isDark} />
 
-      {/* Mapping section — only when mapping feature is enabled */}
-      {mappingEnabled && (
-        <div style={{ marginTop: 10, borderTop: `1px solid ${isDark ? '#334155' : '#f1f5f9'}`, paddingTop: 8 }}>
-          <button
-            onClick={() => setMappingOpen((v) => !v)}
-            style={{
-              width: '100%',
-              background: 'none',
-              border: 'none',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              padding: 0,
-              color: isDark ? '#93c5fd' : '#2563eb',
-              fontSize: 11,
-              fontWeight: 600,
-            }}
-          >
-            <span>Data Mapping</span>
-            <span style={{ fontSize: 14, lineHeight: 1 }}>{mappingOpen ? '▲' : '▼'}</span>
-          </button>
+          {/* Position info (read-only display) */}
+          <div style={{ gridColumn: '1 / -1', marginTop: 4, paddingTop: 10, borderTop: `1px solid ${isDark ? '#334155' : '#f1f5f9'}` }}>
+            <span style={{ fontSize: 10, color: '#94a3b8', fontFamily: 'monospace' }}>
+              Page {field.page_number} · x={Math.round(field.x)} y={Math.round(field.y)}
+            </span>
+          </div>
 
-          {mappingOpen && (
-            <FieldMappingSection
-              fieldName={field.name}
-              binding={binding}
-              onBindingChange={onBindingChange}
-              registry={registry}
-              isDark={isDark}
-            />
+          {/* Mapping section — only when mapping feature is enabled */}
+          {mappingEnabled && (
+            <div style={{ gridColumn: '1 / -1', marginTop: 6, borderTop: `1px solid ${isDark ? '#334155' : '#f1f5f9'}`, paddingTop: 8 }}>
+              <button
+                type="button"
+                onClick={() => setMappingOpen((v) => !v)}
+                style={{
+                  width: '100%',
+                  background: 'none',
+                  border: 'none',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  padding: 0,
+                  color: isDark ? '#93c5fd' : '#2563eb',
+                  fontSize: 11,
+                  fontWeight: 600,
+                }}
+              >
+                <span>Data Mapping</span>
+                <span style={{ fontSize: 14, lineHeight: 1 }}>{mappingOpen ? '▲' : '▼'}</span>
+              </button>
+
+              {mappingOpen && (
+                <FieldMappingSection
+                  fieldName={field.name}
+                  binding={binding}
+                  onBindingChange={onBindingChange}
+                  registry={registry}
+                  isDark={isDark}
+                />
+              )}
+            </div>
           )}
         </div>
-      )}
+      </div>
     </div>
   );
 }
