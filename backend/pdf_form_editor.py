@@ -11,6 +11,7 @@ All coordinates are in PDF points (origin = bottom-left of page).
 
 import json
 import logging
+from collections import Counter
 from io import BytesIO
 from typing import Any
 
@@ -20,6 +21,82 @@ from pypdf import PdfReader
 from PyPDFForm import Fields, PdfWrapper
 
 logger = logging.getLogger(__name__)
+
+
+def _patch_pypdfform_watermark_widget_clone() -> None:
+    """
+    Work around PyPDFForm watermark._clone_page_widgets: it assumes every /Annots
+    entry resolves to a dict. Null or dangling refs make get_object() return None,
+    then get_widget_key calls .items() on None.
+
+    Upstream should handle this (see chinapandaman/PyPDFForm). Until then we only
+    skip null-reference cases and log them at WARNING; unexpected widget parsing
+    failures are re-raised so the request still fails loudly.
+    """
+    try:
+        from PyPDFForm import watermark as ppdf_watermark
+        from PyPDFForm.constants import Annots
+        from PyPDFForm.patterns import get_widget_key
+        from pypdf.errors import LimitReachedError
+        from pypdf.generic import DictionaryObject
+    except ImportError:
+        return
+
+    if getattr(ppdf_watermark._clone_page_widgets, "_vot_null_annot_safe", False):
+        return
+
+    def _safe_clone_page_widgets(writer, page, keys):
+        cloned_widgets = []
+        for idx, annot in enumerate(page.get(Annots, []) or []):
+            wobj = None
+            try:
+                wobj = annot.get_object() if hasattr(annot, "get_object") else annot
+            except Exception as exc:
+                logger.warning(
+                    "[PDF_FORM_EDITOR] Skipping /Annots[%s]: could not resolve object (%s)",
+                    idx,
+                    exc,
+                )
+                continue
+            if wobj is None:
+                logger.warning(
+                    "[PDF_FORM_EDITOR] Skipping /Annots[%s]: null or missing indirect object",
+                    idx,
+                )
+                continue
+            if not isinstance(wobj, (dict, DictionaryObject)):
+                logger.warning(
+                    "[PDF_FORM_EDITOR] Skipping /Annots[%s]: expected widget dict, got %s",
+                    idx,
+                    type(wobj).__name__,
+                )
+                continue
+            try:
+                key = get_widget_key(wobj, False)
+            except Exception as exc:
+                logger.error(
+                    "[PDF_FORM_EDITOR] Unexpected widget-key failure for /Annots[%s]",
+                    idx,
+                    exc_info=True,
+                )
+                raise
+            if keys is None or key in keys:
+                try:
+                    cloned_widgets.append(annot.clone(writer))
+                except LimitReachedError as exc:
+                    logger.warning(
+                        "[PDF_FORM_EDITOR] Skipping /Annots[%s]: self-referential widget clone failed (%s)",
+                        idx,
+                        exc,
+                    )
+                    continue
+        return cloned_widgets
+
+    _safe_clone_page_widgets._vot_null_annot_safe = True  # type: ignore[attr-defined]
+    ppdf_watermark._clone_page_widgets = _safe_clone_page_widgets
+
+
+_patch_pypdfform_watermark_widget_clone()
 
 router = APIRouter()
 
@@ -287,6 +364,35 @@ async def _read_validated_pdf(file: UploadFile) -> bytes:
     return pdf_bytes
 
 
+def _count_fields_by_name(pdf_bytes: bytes) -> Counter[str]:
+    reader = PdfReader(BytesIO(pdf_bytes))
+    pages = _extract_page_dims(reader)
+    fields = _extract_existing_fields(reader, pages)
+    return Counter(str(field["name"]) for field in fields if field.get("name"))
+
+
+def _verify_generated_fields_present(
+    source_pdf_bytes: bytes,
+    output_pdf_bytes: bytes,
+    requested_field_names: list[str],
+) -> None:
+    source_counts = _count_fields_by_name(source_pdf_bytes)
+    output_counts = _count_fields_by_name(output_pdf_bytes)
+    requested_counts = Counter(name for name in requested_field_names if name)
+
+    missing_fields = [
+        name
+        for name, requested_count in requested_counts.items()
+        if output_counts.get(name, 0) < source_counts.get(name, 0) + requested_count
+    ]
+    if missing_fields:
+        logger.error(
+            "[PDF_FORM_EDITOR] Generated PDF is missing requested fields: %s",
+            ", ".join(sorted(missing_fields)),
+        )
+        raise RuntimeError("Generated PDF is missing requested form fields")
+
+
 # ---------------------------------------------------------------------------
 # Endpoints
 # ---------------------------------------------------------------------------
@@ -366,11 +472,15 @@ async def generate_pdf(
                 detail=str(exc),
             )
 
+    requested_field_names = [field.name for field in field_objects]
+
     try:
         wrapper = PdfWrapper(pdf_bytes)
         wrapper.bulk_create_fields(field_objects)
+        output_bytes = wrapper.read()
+        _verify_generated_fields_present(pdf_bytes, output_bytes, requested_field_names)
         output = BytesIO()
-        output.write(wrapper.read())
+        output.write(output_bytes)
         output.seek(0)
     except Exception as exc:
         logger.error("[PDF_FORM_EDITOR] generate failed: %s", exc, exc_info=True)
