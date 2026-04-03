@@ -4,7 +4,8 @@
  * Visual PDF form field editor.
  *
  * Flow:
- *  1. User drops / selects a PDF → backend analyze call → pages + existing fields loaded
+ *  1. User drops / selects a PDF (and when field mapping is enabled, a mapping JSON too)
+ *     → backend analyze call → pages + existing fields loaded; mapping JSON pre-fills bindings
  *  2. Pages rendered via pdfjs-dist; fields overlaid as draggable/resizable boxes
  *  3. User adds, edits, deletes, merges, splits fields
  *  4. Download → backend generate call → returns PDF with all fields embedded
@@ -79,6 +80,104 @@ function mappingDownloadFilename(pdfFileName) {
   return `${name}.mapping.json`;
 }
 
+/**
+ * Parse mapping JSON (same shape as download: { version: 1, fields: { [name]: FieldBinding } }).
+ */
+function parseMappingJsonFile(text) {
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return { ok: false, error: 'Mapping file is not valid JSON.' };
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    return { ok: false, error: 'Mapping file must be a JSON object.' };
+  }
+  const { fields } = data;
+  if (fields == null || typeof fields !== 'object' || Array.isArray(fields)) {
+    return { ok: false, error: 'Mapping file must include a "fields" object (same format as Download mapping).' };
+  }
+  return { ok: true, data: { version: data.version ?? 1, fields } };
+}
+
+function isPdfFile(file) {
+  return file && (file.type === 'application/pdf' || /\.pdf$/i.test(file.name || ''));
+}
+
+function isJsonMappingFile(file) {
+  return file && (file.type === 'application/json' || /\.json$/i.test(file.name || ''));
+}
+
+/** Dark-mode friendly upload card (color-scheme helps native controls in supporting browsers). */
+function uploadDropCardStyle(isDark, extra = {}) {
+  return {
+    border: `2px dashed ${isDark ? '#64748b' : '#cbd5e1'}`,
+    borderRadius: 12,
+    textAlign: 'center',
+    background: isDark ? '#1e293b' : '#fff',
+    colorScheme: isDark ? 'dark' : 'light',
+    boxShadow: isDark ? 'inset 0 1px 0 rgba(255,255,255,0.04)' : '0 1px 3px rgba(15,23,42,0.06)',
+    ...extra,
+  };
+}
+
+function filePickerRowStyle(isDark) {
+  return {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 12,
+    flexWrap: 'wrap',
+    padding: '10px 12px',
+    borderRadius: 8,
+    border: `1px solid ${isDark ? '#334155' : '#e2e8f0'}`,
+    background: isDark ? '#0f172a' : '#f8fafc',
+    minHeight: 44,
+  };
+}
+
+function fileChooseControlStyle(isDark) {
+  return {
+    position: 'relative',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: '8px 16px',
+    borderRadius: 6,
+    fontSize: 12,
+    fontWeight: 600,
+    flexShrink: 0,
+    background: isDark ? '#334155' : '#e2e8f0',
+    color: isDark ? '#f8fafc' : '#1e293b',
+    border: `1px solid ${isDark ? '#475569' : '#cbd5e1'}`,
+    cursor: 'pointer',
+    userSelect: 'none',
+  };
+}
+
+function hiddenFileInputOverlayStyle() {
+  return {
+    position: 'absolute',
+    inset: 0,
+    width: '100%',
+    height: '100%',
+    opacity: 0,
+    cursor: 'pointer',
+    fontSize: 0,
+  };
+}
+
+function helpCodeStyle(isDark) {
+  return {
+    fontSize: 11,
+    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+    padding: '2px 6px',
+    borderRadius: 4,
+    background: isDark ? '#0f172a' : '#f1f5f9',
+    color: isDark ? '#7dd3fc' : '#0c4a6e',
+    border: `1px solid ${isDark ? '#1e3a5f' : '#e2e8f0'}`,
+  };
+}
+
 function boundingUnion(fields) {
   const xs    = fields.map((f) => f.x);
   const ys    = fields.map((f) => f.y);
@@ -145,6 +244,14 @@ export default function PdfFormEditorPage() {
 
   const dropRef = useRef(null);
   const canvasAreaRef = useRef(null);
+  /** When mapping upload is enabled: companion file ready before combined load */
+  const pendingPdfForMappingRef = useRef(null);
+  const pendingMappingPayloadRef = useRef(null);
+  const pendingMappingFileNameRef = useRef('');
+  const [mappingUploadFileName, setMappingUploadFileName] = useState('');
+  const [pendingPdfLabel, setPendingPdfLabel] = useState('');
+  const [pendingMappingLabel, setPendingMappingLabel] = useState('');
+  const [uploadInputsKey, setUploadInputsKey] = useState(0);
 
   // ── postMessage bridge (mapping feature) ──────────────────────────────────
 
@@ -181,7 +288,7 @@ export default function PdfFormEditorPage() {
 
   // ── Load PDF ───────────────────────────────────────────────────────────────
 
-  const loadPdf = useCallback(async (file) => {
+  const loadPdf = useCallback(async (file, mappingPayload = null) => {
     setError('');
     setAnalyzing(true);
     setFields([]);
@@ -189,6 +296,7 @@ export default function PdfFormEditorPage() {
     setDocumentStyle({});
     setSelectedIds(new Set());
     setActiveTool(null);
+    setMappings({});
 
     try {
       // Read bytes for pdfjs rendering
@@ -204,14 +312,37 @@ export default function PdfFormEditorPage() {
       setPages(result.pages);
       setFields(result.fields.map((f) => ({ ...f, id: uid() })));
       setDocumentStyle(result.document_style || {});
+      if (mappingPayload?.fields && typeof mappingPayload.fields === 'object') {
+        setMappings(mappingPayload.fields);
+      }
     } catch (err) {
       setError(err?.response?.data?.detail ?? err.message ?? 'Failed to analyze PDF.');
       setPdfFile(null);
       setPdfDoc(null);
+      setMappings({});
+      if (MAPPING_ENABLED) {
+        pendingPdfForMappingRef.current = null;
+        pendingMappingPayloadRef.current = null;
+        pendingMappingFileNameRef.current = '';
+        setMappingUploadFileName('');
+        setPendingPdfLabel('');
+        setPendingMappingLabel('');
+        setUploadInputsKey((k) => k + 1);
+      }
     } finally {
       setAnalyzing(false);
     }
   }, []);
+
+  const tryLoadWithMappingPair = useCallback(async (pdfFile, mappingPayload, mappingFileName) => {
+    if (!isPdfFile(pdfFile)) {
+      setError('Please select a valid PDF file.');
+      return;
+    }
+    setPdfFile(pdfFile);
+    setMappingUploadFileName(mappingFileName || '');
+    await loadPdf(pdfFile, mappingPayload);
+  }, [loadPdf]);
 
   const handleFileChange = useCallback(async (file) => {
     if (!file || file.type !== 'application/pdf') {
@@ -222,21 +353,98 @@ export default function PdfFormEditorPage() {
     await loadPdf(file);
   }, [loadPdf]);
 
+  const handleMappingUploadPdfPick = useCallback(async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!isPdfFile(file)) {
+      setError('Please select a valid PDF file.');
+      return;
+    }
+    setError('');
+    pendingPdfForMappingRef.current = file;
+    setPendingPdfLabel(file.name);
+    const mappingPayload = pendingMappingPayloadRef.current;
+    if (mappingPayload) {
+      await tryLoadWithMappingPair(file, mappingPayload, pendingMappingFileNameRef.current);
+    }
+  }, [tryLoadWithMappingPair]);
+
+  const handleMappingUploadJsonPick = useCallback(async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!isJsonMappingFile(file)) {
+      setError('Please select a JSON mapping file (e.g. .mapping.json).');
+      return;
+    }
+    setError('');
+    let text;
+    try {
+      text = await file.text();
+    } catch (err) {
+      setError(err?.message ?? 'Could not read mapping file.');
+      return;
+    }
+    const parsed = parseMappingJsonFile(text);
+    if (!parsed.ok) {
+      setError(parsed.error);
+      pendingMappingPayloadRef.current = null;
+      pendingMappingFileNameRef.current = '';
+      setPendingMappingLabel('');
+      return;
+    }
+    pendingMappingPayloadRef.current = parsed.data;
+    pendingMappingFileNameRef.current = file.name;
+    setPendingMappingLabel(file.name);
+    const pdfFile = pendingPdfForMappingRef.current;
+    if (pdfFile) {
+      await tryLoadWithMappingPair(pdfFile, parsed.data, file.name);
+    }
+  }, [tryLoadWithMappingPair]);
+
   // ── Drag-and-drop on upload zone ───────────────────────────────────────────
 
   useEffect(() => {
     const el = dropRef.current;
     if (!el) return;
-    function prevent(e) { e.preventDefault(); e.stopPropagation(); }
-    function onDrop(e) {
-      prevent(e);
-      const file = e.dataTransfer?.files?.[0];
+    function prevent(ev) { ev.preventDefault(); ev.stopPropagation(); }
+    function onDrop(ev) {
+      prevent(ev);
+      if (MAPPING_ENABLED) {
+        const files = Array.from(ev.dataTransfer?.files || []);
+        const pdfs = files.filter((f) => isPdfFile(f));
+        const jsons = files.filter((f) => isJsonMappingFile(f));
+        if (pdfs.length !== 1 || jsons.length !== 1) {
+          setError('Drop exactly one PDF file and one mapping JSON file.');
+          return;
+        }
+        (async () => {
+          let text;
+          try {
+            text = await jsons[0].text();
+          } catch (err) {
+            setError(err?.message ?? 'Could not read mapping file.');
+            return;
+          }
+          const parsed = parseMappingJsonFile(text);
+          if (!parsed.ok) {
+            setError(parsed.error);
+            return;
+          }
+          pendingPdfForMappingRef.current = pdfs[0];
+          pendingMappingPayloadRef.current = parsed.data;
+          setPendingPdfLabel(pdfs[0].name);
+          setPendingMappingLabel(jsons[0].name);
+          await tryLoadWithMappingPair(pdfs[0], parsed.data, jsons[0].name);
+        })();
+        return;
+      }
+      const file = ev.dataTransfer?.files?.[0];
       if (file) handleFileChange(file);
     }
     el.addEventListener('dragover', prevent);
     el.addEventListener('drop', onDrop);
     return () => { el.removeEventListener('dragover', prevent); el.removeEventListener('drop', onDrop); };
-  }, [handleFileChange]);
+  }, [handleFileChange, tryLoadWithMappingPair]);
 
   // ── Field mutations ────────────────────────────────────────────────────────
 
@@ -430,10 +638,28 @@ export default function PdfFormEditorPage() {
       <div style={{ padding: '12px 20px', borderBottom: `1px solid ${isDark ? '#334155' : '#e2e8f0'}`, background: isDark ? '#0f172a' : '#fff', flexShrink: 0, display: 'flex', alignItems: 'center', gap: 12 }}>
         <h1 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: isDark ? '#e2e8f0' : '#1e293b' }}>PDF Form Editor</h1>
         {pdfFile && (
-          <span style={{ fontSize: 12, color: isDark ? '#94a3b8' : '#64748b' }}>— {pdfFile.name}</span>
+          <span style={{ fontSize: 12, color: isDark ? '#94a3b8' : '#64748b' }}>
+            — {pdfFile.name}
+            {MAPPING_ENABLED && mappingUploadFileName ? ` · ${mappingUploadFileName}` : ''}
+          </span>
         )}
         <button
-          onClick={() => { setPdfFile(null); setPdfDoc(null); setPages([]); setFields([]); setSelectedIds(new Set()); setError(''); }}
+          onClick={() => {
+            setPdfFile(null);
+            setPdfDoc(null);
+            setPages([]);
+            setFields([]);
+            setSelectedIds(new Set());
+            setError('');
+            setMappings({});
+            pendingPdfForMappingRef.current = null;
+            pendingMappingPayloadRef.current = null;
+            pendingMappingFileNameRef.current = '';
+            setMappingUploadFileName('');
+            setPendingPdfLabel('');
+            setPendingMappingLabel('');
+            setUploadInputsKey((k) => k + 1);
+          }}
           style={{ marginLeft: 'auto', fontSize: 12, color: isDark ? '#cbd5e1' : '#94a3b8', background: 'none', border: 'none', cursor: 'pointer' }}
         >
           {pdfFile ? 'Change file' : ''}
@@ -490,22 +716,19 @@ export default function PdfFormEditorPage() {
             />
           )}
 
-          {!pdfDoc && !analyzing && (
+          {!pdfDoc && !analyzing && !MAPPING_ENABLED && (
             <div
               ref={dropRef}
               style={{
-                border: `2px dashed ${isDark ? '#475569' : '#cbd5e1'}`, borderRadius: 12,
-                padding: '64px 48px', textAlign: 'center',
-                background: isDark ? '#1e293b' : '#fff', cursor: 'pointer',
-                maxWidth: 480, width: '100%',
+                ...uploadDropCardStyle(isDark, { padding: '64px 48px', cursor: 'pointer', maxWidth: 480, width: '100%' }),
               }}
               onClick={() => document.getElementById('pdf-file-input').click()}
             >
-              <div style={{ fontSize: 36, marginBottom: 12 }}>📄</div>
-              <p style={{ margin: '0 0 8px', fontSize: 15, fontWeight: 600, color: isDark ? '#e2e8f0' : '#374151' }}>
+              <div style={{ fontSize: 36, marginBottom: 12, filter: isDark ? 'opacity(0.92)' : undefined }}>📄</div>
+              <p style={{ margin: '0 0 8px', fontSize: 15, fontWeight: 600, color: isDark ? '#f1f5f9' : '#374151' }}>
                 Drop a PDF here or click to upload
               </p>
-              <p style={{ margin: 0, fontSize: 12, color: isDark ? '#94a3b8' : '#94a3b8' }}>Max 50 MB · PDF only</p>
+              <p style={{ margin: 0, fontSize: 12, color: isDark ? '#cbd5e1' : '#64748b' }}>Max 50 MB · PDF only</p>
               <input
                 id="pdf-file-input"
                 type="file"
@@ -513,6 +736,87 @@ export default function PdfFormEditorPage() {
                 style={{ display: 'none' }}
                 onChange={(e) => handleFileChange(e.target.files?.[0])}
               />
+            </div>
+          )}
+
+          {!pdfDoc && !analyzing && MAPPING_ENABLED && (
+            <div
+              ref={dropRef}
+              style={{
+                ...uploadDropCardStyle(isDark, { padding: '48px 40px', maxWidth: 520, width: '100%' }),
+              }}
+            >
+              <div style={{ fontSize: 36, marginBottom: 12, filter: isDark ? 'opacity(0.92)' : undefined }}>📄</div>
+              <p style={{ margin: '0 0 8px', fontSize: 15, fontWeight: 600, color: isDark ? '#f1f5f9' : '#374151' }}>
+                Select a PDF and a mapping JSON file
+              </p>
+              <p style={{ margin: '0 0 20px', fontSize: 12, color: isDark ? '#cbd5e1' : '#64748b', lineHeight: 1.5 }}>
+                Use the same format as{' '}
+                <strong style={{ color: isDark ? '#f8fafc' : '#1e293b', fontWeight: 700 }}>Download mapping</strong>{' '}
+                (<code style={helpCodeStyle(isDark)}>fields</code> object).
+                You can drop both files here or choose each file below. Max 50 MB · PDF + JSON
+              </p>
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 14,
+                  textAlign: 'left',
+                  maxWidth: 400,
+                  margin: '0 auto',
+                }}
+              >
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <span style={{ fontSize: 11, fontWeight: 600, color: isDark ? '#94a3b8' : '#64748b', textTransform: 'uppercase', letterSpacing: 0.4 }}>
+                    PDF file
+                  </span>
+                  <div style={filePickerRowStyle(isDark)}>
+                    <label htmlFor={`pdf-file-input-mapping-${uploadInputsKey}`} style={{ ...fileChooseControlStyle(isDark) }}>
+                      <input
+                        key={`pdf-${uploadInputsKey}`}
+                        id={`pdf-file-input-mapping-${uploadInputsKey}`}
+                        type="file"
+                        accept="application/pdf,.pdf"
+                        onChange={handleMappingUploadPdfPick}
+                        style={hiddenFileInputOverlayStyle()}
+                      />
+                      <span style={{ pointerEvents: 'none' }}>Choose file</span>
+                    </label>
+                    {pendingPdfLabel ? (
+                      <span style={{ fontSize: 12, color: isDark ? '#e2e8f0' : '#475569', flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {pendingPdfLabel}
+                      </span>
+                    ) : (
+                      <span style={{ fontSize: 12, color: isDark ? '#64748b' : '#94a3b8' }}>Required</span>
+                    )}
+                  </div>
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <span style={{ fontSize: 11, fontWeight: 600, color: isDark ? '#94a3b8' : '#64748b', textTransform: 'uppercase', letterSpacing: 0.4 }}>
+                    Mapping JSON
+                  </span>
+                  <div style={filePickerRowStyle(isDark)}>
+                    <label htmlFor={`mapping-json-input-${uploadInputsKey}`} style={{ ...fileChooseControlStyle(isDark) }}>
+                      <input
+                        key={`map-${uploadInputsKey}`}
+                        id={`mapping-json-input-${uploadInputsKey}`}
+                        type="file"
+                        accept="application/json,.json"
+                        onChange={handleMappingUploadJsonPick}
+                        style={hiddenFileInputOverlayStyle()}
+                      />
+                      <span style={{ pointerEvents: 'none' }}>Choose file</span>
+                    </label>
+                    {pendingMappingLabel ? (
+                      <span style={{ fontSize: 12, color: isDark ? '#e2e8f0' : '#475569', flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {pendingMappingLabel}
+                      </span>
+                    ) : (
+                      <span style={{ fontSize: 12, color: isDark ? '#64748b' : '#94a3b8' }}>Required</span>
+                    )}
+                  </div>
+                </div>
+              </div>
             </div>
           )}
 
