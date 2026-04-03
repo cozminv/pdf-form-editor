@@ -428,7 +428,7 @@ export default function FieldPropertiesPanel({
   onBindingChange,
   registry,
 }) {
-  const [mappingOpen, setMappingOpen] = useState(false);
+  const [mappingOpen, setMappingOpen] = useState(!!mappingEnabled);
   const [panelWidth, setPanelWidth] = useState(readStoredPanelWidth);
   const dragRef = useRef({ active: false, startX: 0, startW: 0 });
   const widthAtDragEndRef = useRef(panelWidth);

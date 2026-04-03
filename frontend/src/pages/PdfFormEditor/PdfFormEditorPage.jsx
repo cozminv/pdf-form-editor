@@ -12,8 +12,8 @@
  * Field state is kept in PDF coordinate space (origin = bottom-left, unit = points).
  *
  * Field mapping (optional feature):
- *  Enabled when VITE_ENABLE_FIELD_MAPPING=true (default: false).
- *  When embedded in an iframe the parent can push registry data via postMessage:
+ *  Enabled only when VITE_ENABLE_FIELD_MAPPING=true (default: false).
+ *  When enabled the parent iframe can push registry data via postMessage:
  *    parent → iframe:  { channel: 'pdf-form-editor', type: 'INIT_MAPPING', registry: {...} }
  *    iframe → parent:  { channel: 'pdf-form-editor', type: 'EDITOR_READY' }
  */
@@ -91,9 +91,7 @@ function boundingUnion(fields) {
   return { x, y, width, height };
 }
 
-// ── Mapping feature flag ───────────────────────────────────────────────────────
-// Set VITE_ENABLE_FIELD_MAPPING=true in the environment to enable.
-// Defaults to false so standalone deployments remain unaffected.
+// ── Data mapping UI (single switch; Vite injects at build time) ────────────────
 const MAPPING_ENABLED = import.meta.env.VITE_ENABLE_FIELD_MAPPING === 'true';
 
 // Detect whether the page is embedded inside an iframe.
@@ -140,7 +138,7 @@ export default function PdfFormEditorPage() {
   // ── Mapping state (only relevant when MAPPING_ENABLED) ────────────────────
   // mappings: { [fieldName: string]: FieldBinding }
   const [mappings, setMappings]     = useState({});
-  // registry pushed from parent via postMessage
+  // Registry pushed from parent via postMessage
   const [registry, setRegistry]     = useState(null);
   // whether we are running inside an iframe (determined once on mount)
   const embedded = useRef(isEmbedded());
@@ -153,18 +151,10 @@ export default function PdfFormEditorPage() {
   useEffect(() => {
     if (!MAPPING_ENABLED) return;
 
-    // Notify the parent frame that the editor is ready to receive registry data.
-    if (embedded.current) {
-      window.parent.postMessage(
-        { channel: POSTMESSAGE_CHANNEL, type: 'EDITOR_READY' },
-        '*',
-      );
-    }
-
     function handleMessage(event) {
       const msg = event.data;
       if (!msg || msg.channel !== POSTMESSAGE_CHANNEL) return;
-      if (msg.type === 'INIT_MAPPING' && msg.registry) {
+      if (msg.type === 'INIT_MAPPING' && msg.registry != null) {
         setRegistry(msg.registry);
         if (msg.mapping) {
           setMappings(msg.mapping.fields || {});
@@ -173,6 +163,15 @@ export default function PdfFormEditorPage() {
     }
 
     window.addEventListener('message', handleMessage);
+
+    // Signal after the listener is registered so INIT_MAPPING cannot be missed.
+    if (embedded.current) {
+      window.parent.postMessage(
+        { channel: POSTMESSAGE_CHANNEL, type: 'EDITOR_READY' },
+        '*',
+      );
+    }
+
     return () => window.removeEventListener('message', handleMessage);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
