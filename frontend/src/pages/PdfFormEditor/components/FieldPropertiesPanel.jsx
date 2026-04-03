@@ -416,10 +416,16 @@ const gridStyle = {
   alignContent: 'start',
 };
 
+function FieldTypeForm({ field, onChange, isDark }) {
+  const Form = TYPE_FORMS[field.widget_type] ?? TextFields;
+  return <Form field={field} onChange={onChange} isDark={isDark} />;
+}
+
 // ── Panel ─────────────────────────────────────────────────────────────────────
 
 export default function FieldPropertiesPanel({
   field,
+  selectionCount,
   onFieldChange,
   onDelete,
   isDark,
@@ -438,11 +444,12 @@ export default function FieldPropertiesPanel({
   }, [panelWidth]);
 
   const onChange = useCallback(
-    (key, value) => onFieldChange(field.id, key, value),
-    [field.id, onFieldChange],
+    (key, value) => {
+      if (!field) return;
+      onFieldChange(field.id, key, value);
+    },
+    [field, onFieldChange],
   );
-
-  const TypeForm = TYPE_FORMS[field.widget_type] ?? TextFields;
 
   const handleResizePointerDown = useCallback((e) => {
     if (e.button !== 0) return;
@@ -526,91 +533,106 @@ export default function FieldPropertiesPanel({
           boxSizing: 'border-box',
         }}
       >
-        <div style={gridStyle}>
-          <div style={{ gridColumn: '1 / -1', display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+        {!field ? (
+          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 10, justifyContent: 'flex-start', paddingTop: 4 }}>
             <span style={{ fontSize: 12, fontWeight: 700, color: isDark ? '#e2e8f0' : '#1e293b', textTransform: 'uppercase', letterSpacing: 0.5 }}>
-              {field.widget_type} field
+              Field properties
             </span>
-            <button
-              type="button"
-              onClick={() => onDelete(field.id)}
-              title="Delete field"
-              style={{
-                display: 'flex', alignItems: 'center', gap: 3,
-                padding: '2px 7px', borderRadius: 4,
-                border: '1px solid #f87171', background: 'transparent',
-                color: isDark ? '#fca5a5' : '#dc2626', fontSize: 11, cursor: 'pointer',
-              }}
-            >
-              Delete
-            </button>
+            <p style={{ margin: 0, fontSize: 13, lineHeight: 1.5, color: isDark ? '#94a3b8' : '#64748b' }}>
+              {selectionCount > 1
+                ? 'Multiple fields are selected. Select a single field to edit its properties.'
+                : 'Select a field on the PDF to edit its properties.'}
+            </p>
           </div>
-
-          <TypeForm field={field} onChange={onChange} isDark={isDark} />
-
-          {/* Position info (read-only display) */}
-          <div style={{ gridColumn: '1 / -1', marginTop: 4, paddingTop: 10, borderTop: `1px solid ${isDark ? '#334155' : '#f1f5f9'}` }}>
-            <span style={{ fontSize: 10, color: '#94a3b8', fontFamily: 'monospace' }}>
-              Page {field.page_number} · x={Math.round(field.x)} y={Math.round(field.y)}
-            </span>
-          </div>
-
-          {/* Mapping section — only when mapping feature is enabled */}
-          {mappingEnabled && (
-            <div style={{ gridColumn: '1 / -1', marginTop: 6, borderTop: `1px solid ${isDark ? '#334155' : '#f1f5f9'}`, paddingTop: 8 }}>
+        ) : (
+          <div style={gridStyle}>
+            <div style={{ gridColumn: '1 / -1', display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+              <span style={{ fontSize: 12, fontWeight: 700, color: isDark ? '#e2e8f0' : '#1e293b', textTransform: 'uppercase', letterSpacing: 0.5 }}>
+                {field.widget_type} field
+              </span>
               <button
                 type="button"
-                onClick={() => setMappingOpen((v) => !v)}
+                onClick={() => onDelete(field.id)}
+                title="Delete field"
                 style={{
-                  width: '100%',
-                  background: 'none',
-                  border: 'none',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  padding: 0,
-                  color: isDark ? '#93c5fd' : '#2563eb',
-                  fontSize: 11,
-                  fontWeight: 600,
+                  display: 'flex', alignItems: 'center', gap: 3,
+                  padding: '2px 7px', borderRadius: 4,
+                  border: '1px solid #f87171', background: 'transparent',
+                  color: isDark ? '#fca5a5' : '#dc2626', fontSize: 11, cursor: 'pointer',
                 }}
               >
-                <span>Data Mapping</span>
-                <span style={{ fontSize: 14, lineHeight: 1 }}>{mappingOpen ? '▲' : '▼'}</span>
+                Delete
               </button>
-
-              {mappingOpen && (
-                <FieldMappingSection
-                  fieldName={field.name}
-                  binding={binding}
-                  onBindingChange={onBindingChange}
-                  registry={registry}
-                  isDark={isDark}
-                />
-              )}
             </div>
-          )}
-        </div>
+
+            <FieldTypeForm field={field} onChange={onChange} isDark={isDark} />
+
+            {/* Position info (read-only display) */}
+            <div style={{ gridColumn: '1 / -1', marginTop: 4, paddingTop: 10, borderTop: `1px solid ${isDark ? '#334155' : '#f1f5f9'}` }}>
+              <span style={{ fontSize: 10, color: '#94a3b8', fontFamily: 'monospace' }}>
+                Page {field.page_number} · x={Math.round(field.x)} y={Math.round(field.y)}
+              </span>
+            </div>
+
+            {/* Mapping section — only when mapping feature is enabled */}
+            {mappingEnabled && (
+              <div style={{ gridColumn: '1 / -1', marginTop: 6, borderTop: `1px solid ${isDark ? '#334155' : '#f1f5f9'}`, paddingTop: 8 }}>
+                <button
+                  type="button"
+                  onClick={() => setMappingOpen((v) => !v)}
+                  style={{
+                    width: '100%',
+                    background: 'none',
+                    border: 'none',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    padding: 0,
+                    color: isDark ? '#93c5fd' : '#2563eb',
+                    fontSize: 11,
+                    fontWeight: 600,
+                  }}
+                >
+                  <span>Data Mapping</span>
+                  <span style={{ fontSize: 14, lineHeight: 1 }}>{mappingOpen ? '▲' : '▼'}</span>
+                </button>
+
+                {mappingOpen && (
+                  <FieldMappingSection
+                    fieldName={field.name}
+                    binding={binding}
+                    onBindingChange={onBindingChange}
+                    registry={registry}
+                    isDark={isDark}
+                  />
+                )}
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
 }
 
 FieldPropertiesPanel.propTypes = {
-  field:           PropTypes.object.isRequired,
-  onFieldChange:   PropTypes.func.isRequired,   // (id, key, value) => void
-  onDelete:        PropTypes.func.isRequired,   // (id) => void
-  isDark:          PropTypes.bool.isRequired,
-  mappingEnabled:  PropTypes.bool,
-  binding:         PropTypes.object,            // current FieldBinding for this field
-  onBindingChange: PropTypes.func,              // (binding) => void
-  registry:        PropTypes.shape({
+  field:            PropTypes.object,           // null when nothing to edit
+  selectionCount:   PropTypes.number.isRequired,
+  onFieldChange:    PropTypes.func.isRequired,   // (id, key, value) => void
+  onDelete:         PropTypes.func.isRequired,   // (id) => void
+  isDark:           PropTypes.bool.isRequired,
+  mappingEnabled:   PropTypes.bool,
+  binding:          PropTypes.object,            // current FieldBinding for this field
+  onBindingChange:  PropTypes.func,              // (binding) => void
+  registry:         PropTypes.shape({
     expressions: PropTypes.array,
     providers:   PropTypes.arrayOf(PropTypes.string),
   }),
 };
 
 FieldPropertiesPanel.defaultProps = {
+  field:           null,
   mappingEnabled:  false,
   binding:         null,
   onBindingChange: () => {},

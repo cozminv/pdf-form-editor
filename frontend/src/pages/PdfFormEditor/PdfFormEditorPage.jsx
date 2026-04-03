@@ -558,7 +558,7 @@ export default function PdfFormEditorPage() {
 
   const handleSplitConfirm = useCallback(({ direction, count }) => {
     if (!splitTarget) return;
-    const { x, y, width, height, name, page_number } = splitTarget;
+    const { x, y, width, height, name } = splitTarget;
     const newFields = Array.from({ length: count }, (_, i) => {
       const sliceW = direction === 'horizontal' ? width / count : width;
       const sliceH = direction === 'vertical'   ? height / count : height;
@@ -567,17 +567,41 @@ export default function PdfFormEditorPage() {
       return {
         ...splitTarget,
         id: uid(),
-        name: `${name}_${i + 1}`,
+        name: `${name}_${i}`,
         x: sliceX,
         y: sliceY,
         width: sliceW,
         height: sliceH,
+        max_length: 1,
       };
     });
     setFields((prev) => [
       ...prev.filter((f) => f.id !== splitTarget.id),
       ...newFields,
     ]);
+    if (MAPPING_ENABLED) {
+      setMappings((prev) => {
+        const base = prev[name];
+        const next = { ...prev };
+        delete next[name];
+        if (base && typeof base === 'object') {
+          const expression = base.expression ?? '';
+          const provider = base.provider ?? '';
+          const provider_args = base.provider_args ?? null;
+          const fallback = base.fallback ?? '';
+          for (let i = 0; i < count; i += 1) {
+            next[`${name}_${i}`] = {
+              expression,
+              provider,
+              provider_args,
+              fallback,
+              transforms: [{ name: 'char_at', arg: i }],
+            };
+          }
+        }
+        return next;
+      });
+    }
     setSelectedIds(new Set(newFields.map((f) => f.id)));
     setSplitTarget(null);
   }, [splitTarget]);
@@ -631,7 +655,7 @@ export default function PdfFormEditorPage() {
   // ── Derived ────────────────────────────────────────────────────────────────
 
   const singleSelected = selectedIds.size === 1
-    ? fields.find((f) => f.id === [...selectedIds][0])
+    ? fields.find((f) => f.id === [...selectedIds][0]) ?? null
     : null;
 
   // ── Render ─────────────────────────────────────────────────────────────────
@@ -856,16 +880,21 @@ export default function PdfFormEditorPage() {
           ))}
         </div>
 
-        {/* Properties panel — shown only when a single field is selected */}
-        {singleSelected && (
+        {/* Properties panel — always visible while a PDF is open; content fills when one field is selected */}
+        {pdfDoc && (
           <FieldPropertiesPanel
             field={singleSelected}
+            selectionCount={selectedIds.size}
             onFieldChange={handleFieldChange}
             onDelete={(id) => { setFields((p) => p.filter((f) => f.id !== id)); setSelectedIds(new Set()); }}
             isDark={isDark}
             mappingEnabled={MAPPING_ENABLED}
-            binding={mappings[singleSelected.name] || null}
-            onBindingChange={(binding) => handleBindingChange(singleSelected.name, binding)}
+            binding={singleSelected ? (mappings[singleSelected.name] || null) : null}
+            onBindingChange={
+              singleSelected
+                ? (binding) => handleBindingChange(singleSelected.name, binding)
+                : undefined
+            }
             registry={registry}
           />
         )}
