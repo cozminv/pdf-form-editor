@@ -11,6 +11,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import FieldMappingSection from './FieldMappingSection';
+import {
+  getCommonValueForKey,
+  intersectionBulkEditableKeys,
+  MIXED,
+} from '../utils/bulkFieldProperties';
 
 const PANEL_WIDTH_STORAGE_KEY = 'pdfFormEditor.fieldPropertiesPanelWidth';
 const DEFAULT_PANEL_WIDTH = 360;
@@ -421,11 +426,208 @@ function FieldTypeForm({ field, onChange, isDark }) {
   return <Form field={field} onChange={onChange} isDark={isDark} />;
 }
 
+const BULK_LABELS = {
+  required: 'Required',
+  tooltip: 'Tooltip',
+  width: 'Width (pt)',
+  height: 'Height (pt)',
+  size: 'Size (pt)',
+  font: 'Font',
+  font_size: 'Font size',
+  font_color: 'Font color',
+  alignment: 'Alignment',
+  multiline: 'Multiline',
+  max_length: 'Max length',
+  comb: 'Comb',
+  bg_color: 'Background',
+  border_width: 'Border width',
+  border_color: 'Border color',
+  button_style: 'Button style',
+  shape: 'Shape',
+  tick_color: 'Tick color',
+};
+
+function numberMinForBulkKey(key) {
+  if (key === 'border_width') return 0;
+  if (key === 'font_size' || key === 'size') return 4;
+  if (key === 'max_length') return 1;
+  return 1;
+}
+
+function numberStepForBulkKey(key) {
+  if (key === 'max_length') return 1;
+  if (key === 'border_width') return 0.5;
+  return 0.5;
+}
+
+/**
+ * Shared properties only — keys are the intersection of bulk-allowed keys for
+ * each selected field's widget_type.
+ */
+function BulkFieldPropertiesForm({ selectedFields, onChange, isDark }) {
+  const types = selectedFields.map((f) => f.widget_type);
+  const keys = intersectionBulkEditableKeys(types);
+
+  if (keys.length === 0) {
+    return (
+      <p style={{ margin: 0, fontSize: 12, lineHeight: 1.5, color: isDark ? '#94a3b8' : '#64748b' }}>
+        No shared bulk-editable properties for this selection (widget types have no common editable keys).
+      </p>
+    );
+  }
+
+  return (
+    <>
+      <div style={{ gridColumn: '1 / -1', marginBottom: 4, fontSize: 11, color: isDark ? '#94a3b8' : '#64748b' }}>
+        {selectedFields.length} fields selected · editing shared properties only
+      </div>
+      {keys.map((key) => {
+        const label = BULK_LABELS[key] || key;
+        const raw = getCommonValueForKey(selectedFields, key);
+        const isMixed = raw === MIXED;
+
+        if (key === 'required' || key === 'multiline' || key === 'comb') {
+          const v = isMixed ? null : !!raw;
+          return (
+            <FieldGroup key={key} isDark={isDark} dividerTop={key !== keys[0]}>
+              <Row label={label} isDark={isDark}>
+                {isMixed ? (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: 11, color: isDark ? '#64748b' : '#94a3b8' }}>Mixed</span>
+                    <button type="button" onClick={() => onChange(key, true)} style={{ fontSize: 11, padding: '2px 8px', borderRadius: 4, cursor: 'pointer' }}>Set Yes</button>
+                    <button type="button" onClick={() => onChange(key, false)} style={{ fontSize: 11, padding: '2px 8px', borderRadius: 4, cursor: 'pointer' }}>Set No</button>
+                  </div>
+                ) : (
+                  <Toggle value={v} onChange={(nv) => onChange(key, nv)} isDark={isDark} />
+                )}
+              </Row>
+            </FieldGroup>
+          );
+        }
+
+        if (key === 'tooltip' || key === 'font') {
+          return (
+            <FieldGroup key={key} isDark={isDark} dividerTop={key !== keys[0]}>
+              <Row label={isMixed ? `${label} (mixed)` : label} isDark={isDark}>
+                <TextInput
+                  value={isMixed ? '' : raw}
+                  onChange={(v) => onChange(key, v)}
+                  placeholder={isMixed ? 'Mixed — type to set all' : ''}
+                  isDark={isDark}
+                />
+              </Row>
+            </FieldGroup>
+          );
+        }
+
+        if (key === 'alignment') {
+          return (
+            <FieldGroup key={key} isDark={isDark} dividerTop={key !== keys[0]}>
+              <Row label={label} isDark={isDark}>
+                <SelectInput
+                  value={isMixed ? '' : String(raw ?? 0)}
+                  onChange={(v) => onChange(key, v === null || v === '' ? 0 : Number(v))}
+                  isDark={isDark}
+                  options={[
+                    ...(isMixed ? [{ v: '', label: 'Mixed' }] : []),
+                    { v: '0', label: 'Left' },
+                    { v: '1', label: 'Center' },
+                    { v: '2', label: 'Right' },
+                  ]}
+                />
+              </Row>
+            </FieldGroup>
+          );
+        }
+
+        if (key === 'button_style') {
+          return (
+            <FieldGroup key={key} isDark={isDark} dividerTop={key !== keys[0]}>
+              <Row label={label} isDark={isDark}>
+                <SelectInput
+                  value={isMixed ? '' : (raw ?? '')}
+                  onChange={(v) => onChange(key, v)}
+                  isDark={isDark}
+                  options={[
+                    { v: '', label: isMixed ? 'Mixed' : 'Default' },
+                    { v: 'check', label: 'Check' },
+                    { v: 'circle', label: 'Circle' },
+                    { v: 'cross', label: 'Cross' },
+                  ]}
+                />
+              </Row>
+            </FieldGroup>
+          );
+        }
+
+        if (key === 'shape') {
+          return (
+            <FieldGroup key={key} isDark={isDark} dividerTop={key !== keys[0]}>
+              <Row label={label} isDark={isDark}>
+                <SelectInput
+                  value={isMixed ? '' : (raw ?? 'circle')}
+                  onChange={(v) => onChange(key, v)}
+                  isDark={isDark}
+                  options={[
+                    ...(isMixed ? [{ v: '', label: 'Mixed' }] : []),
+                    { v: 'circle', label: 'Circle' },
+                    { v: 'square', label: 'Square' },
+                  ]}
+                />
+              </Row>
+            </FieldGroup>
+          );
+        }
+
+        if (key === 'font_color' || key === 'bg_color' || key === 'border_color' || key === 'tick_color') {
+          return (
+            <FieldGroup key={key} isDark={isDark} dividerTop={key !== keys[0]}>
+              <Row label={isMixed ? `${label} (mixed)` : label} isDark={isDark}>
+                <ColorInput value={isMixed ? null : (raw ?? null)} onChange={(v) => onChange(key, v)} isDark={isDark} />
+              </Row>
+            </FieldGroup>
+          );
+        }
+
+        if (
+          key === 'width'
+          || key === 'height'
+          || key === 'size'
+          || key === 'font_size'
+          || key === 'max_length'
+          || key === 'border_width'
+        ) {
+          return (
+            <FieldGroup key={key} isDark={isDark} dividerTop={key !== keys[0]}>
+              <Row label={isMixed ? `${label} (mixed)` : label} isDark={isDark}>
+                <NumberInput
+                  value={isMixed ? null : raw}
+                  onChange={(v) => onChange(key, v)}
+                  min={numberMinForBulkKey(key)}
+                  step={numberStepForBulkKey(key)}
+                  isDark={isDark}
+                />
+              </Row>
+            </FieldGroup>
+          );
+        }
+
+        return null;
+      })}
+    </>
+  );
+}
+
+BulkFieldPropertiesForm.propTypes = {
+  selectedFields: PropTypes.arrayOf(PropTypes.object).isRequired,
+  onChange:         PropTypes.func.isRequired,
+  isDark:           PropTypes.bool.isRequired,
+};
+
 // ── Panel ─────────────────────────────────────────────────────────────────────
 
 export default function FieldPropertiesPanel({
-  field,
-  selectionCount,
+  selectedFields,
   onFieldChange,
   onDelete,
   isDark,
@@ -445,11 +647,12 @@ export default function FieldPropertiesPanel({
 
   const onChange = useCallback(
     (key, value) => {
-      if (!field) return;
-      onFieldChange(field.id, key, value);
+      onFieldChange(key, value);
     },
-    [field, onFieldChange],
+    [onFieldChange],
   );
+
+  const singleField = selectedFields.length === 1 ? selectedFields[0] : null;
 
   const handleResizePointerDown = useCallback((e) => {
     if (e.button !== 0) return;
@@ -533,26 +736,46 @@ export default function FieldPropertiesPanel({
           boxSizing: 'border-box',
         }}
       >
-        {!field ? (
+        {selectedFields.length === 0 ? (
           <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 10, justifyContent: 'flex-start', paddingTop: 4 }}>
             <span style={{ fontSize: 12, fontWeight: 700, color: isDark ? '#e2e8f0' : '#1e293b', textTransform: 'uppercase', letterSpacing: 0.5 }}>
               Field properties
             </span>
             <p style={{ margin: 0, fontSize: 13, lineHeight: 1.5, color: isDark ? '#94a3b8' : '#64748b' }}>
-              {selectionCount > 1
-                ? 'Multiple fields are selected. Select a single field to edit its properties.'
-                : 'Select a field on the PDF to edit its properties.'}
+              Select a field on the PDF to edit its properties.
             </p>
+          </div>
+        ) : selectedFields.length > 1 ? (
+          <div style={gridStyle}>
+            <div style={{ gridColumn: '1 / -1', display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+              <span style={{ fontSize: 12, fontWeight: 700, color: isDark ? '#e2e8f0' : '#1e293b', textTransform: 'uppercase', letterSpacing: 0.5 }}>
+                Multiple fields
+              </span>
+              <button
+                type="button"
+                onClick={onDelete}
+                title="Delete selected fields"
+                style={{
+                  display: 'flex', alignItems: 'center', gap: 3,
+                  padding: '2px 7px', borderRadius: 4,
+                  border: '1px solid #f87171', background: 'transparent',
+                  color: isDark ? '#fca5a5' : '#dc2626', fontSize: 11, cursor: 'pointer',
+                }}
+              >
+                Delete {selectedFields.length} fields
+              </button>
+            </div>
+            <BulkFieldPropertiesForm selectedFields={selectedFields} onChange={onChange} isDark={isDark} />
           </div>
         ) : (
           <div style={gridStyle}>
             <div style={{ gridColumn: '1 / -1', display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
               <span style={{ fontSize: 12, fontWeight: 700, color: isDark ? '#e2e8f0' : '#1e293b', textTransform: 'uppercase', letterSpacing: 0.5 }}>
-                {field.widget_type} field
+                {singleField.widget_type} field
               </span>
               <button
                 type="button"
-                onClick={() => onDelete(field.id)}
+                onClick={onDelete}
                 title="Delete field"
                 style={{
                   display: 'flex', alignItems: 'center', gap: 3,
@@ -565,12 +788,12 @@ export default function FieldPropertiesPanel({
               </button>
             </div>
 
-            <FieldTypeForm field={field} onChange={onChange} isDark={isDark} />
+            <FieldTypeForm field={singleField} onChange={onChange} isDark={isDark} />
 
             {/* Position info (read-only display) */}
             <div style={{ gridColumn: '1 / -1', marginTop: 4, paddingTop: 10, borderTop: `1px solid ${isDark ? '#334155' : '#f1f5f9'}` }}>
               <span style={{ fontSize: 10, color: '#94a3b8', fontFamily: 'monospace' }}>
-                Page {field.page_number} · x={Math.round(field.x)} y={Math.round(field.y)}
+                Page {singleField.page_number} · x={Math.round(singleField.x)} y={Math.round(singleField.y)}
               </span>
             </div>
 
@@ -600,7 +823,7 @@ export default function FieldPropertiesPanel({
 
                 {mappingOpen && (
                   <FieldMappingSection
-                    fieldName={field.name}
+                    fieldName={singleField.name}
                     binding={binding}
                     onBindingChange={onBindingChange}
                     registry={registry}
@@ -617,10 +840,9 @@ export default function FieldPropertiesPanel({
 }
 
 FieldPropertiesPanel.propTypes = {
-  field:            PropTypes.object,           // null when nothing to edit
-  selectionCount:   PropTypes.number.isRequired,
-  onFieldChange:    PropTypes.func.isRequired,   // (id, key, value) => void
-  onDelete:         PropTypes.func.isRequired,   // (id) => void
+  selectedFields:   PropTypes.arrayOf(PropTypes.object).isRequired,
+  onFieldChange:    PropTypes.func.isRequired,   // (key, value) => void
+  onDelete:         PropTypes.func.isRequired,   // () => void — delete current selection
   isDark:           PropTypes.bool.isRequired,
   mappingEnabled:   PropTypes.bool,
   binding:          PropTypes.object,            // current FieldBinding for this field
@@ -632,7 +854,6 @@ FieldPropertiesPanel.propTypes = {
 };
 
 FieldPropertiesPanel.defaultProps = {
-  field:           null,
   mappingEnabled:  false,
   binding:         null,
   onBindingChange: () => {},

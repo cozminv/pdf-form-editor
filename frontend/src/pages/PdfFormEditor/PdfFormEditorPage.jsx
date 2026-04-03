@@ -32,6 +32,7 @@ import { usePdfFormEditorKeyboard } from '../../hooks/usePdfFormEditorKeyboard';
 import FieldTypeToolbar from './components/FieldTypeToolbar';
 import PdfPageCanvas from './components/PdfPageCanvas';
 import FieldPropertiesPanel from './components/FieldPropertiesPanel';
+import { isBulkEditableKey } from './utils/bulkFieldProperties';
 import SplitFieldModal from './components/SplitFieldModal';
 import KeyboardShortcutsFloating from './components/KeyboardShortcutsFloating';
 import { stringifyMappingDownloadPayload } from './utils/mappingDownloadSerialization';
@@ -540,9 +541,18 @@ export default function PdfFormEditorPage() {
     });
   }, []);
 
-  const handleFieldChange = useCallback((id, key, value) => {
-    setFields((prev) => prev.map((f) => f.id === id ? { ...f, [key]: value } : f));
-  }, []);
+  const handleFieldChange = useCallback((key, value) => {
+    setFields((prev) => prev.map((f) => {
+      if (selectedIds.size <= 1) {
+        const onlyId = selectedIds.size === 1 ? [...selectedIds][0] : null;
+        if (onlyId == null || f.id !== onlyId) return f;
+        return { ...f, [key]: value };
+      }
+      if (!selectedIds.has(f.id)) return f;
+      if (!isBulkEditableKey(f.widget_type, key)) return f;
+      return { ...f, [key]: value };
+    }));
+  }, [selectedIds]);
 
   const handleDelete = useCallback(() => {
     setFields((prev) => prev.filter((f) => !selectedIds.has(f.id)));
@@ -911,10 +921,9 @@ export default function PdfFormEditorPage() {
         {/* Properties panel — always visible while a PDF is open; content fills when one field is selected */}
         {pdfDoc && (
           <FieldPropertiesPanel
-            field={singleSelected}
-            selectionCount={selectedIds.size}
+            selectedFields={fields.filter((f) => selectedIds.has(f.id))}
             onFieldChange={handleFieldChange}
-            onDelete={(id) => { setFields((p) => p.filter((f) => f.id !== id)); setSelectedIds(new Set()); }}
+            onDelete={handleDelete}
             isDark={isDark}
             mappingEnabled={MAPPING_ENABLED}
             binding={singleSelected ? (mappings[singleSelected.name] || null) : null}
