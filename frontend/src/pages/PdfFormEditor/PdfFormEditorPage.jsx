@@ -27,10 +27,12 @@ import React, {
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfFormEditorApi from '../../services/pdfFormEditorApi';
 import { useTheme } from '../../hooks/useTheme';
+import { usePdfFormEditorKeyboard } from '../../hooks/usePdfFormEditorKeyboard';
 import FieldTypeToolbar from './components/FieldTypeToolbar';
 import PdfPageCanvas from './components/PdfPageCanvas';
 import FieldPropertiesPanel from './components/FieldPropertiesPanel';
 import SplitFieldModal from './components/SplitFieldModal';
+import KeyboardShortcutsFloating from './components/KeyboardShortcutsFloating';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${pdfjsLib.version}/build/pdf.worker.min.mjs`;
 
@@ -127,6 +129,9 @@ export default function PdfFormEditorPage() {
   // Split modal
   const [splitTarget, setSplitTarget] = useState(null);
 
+  // Keyboard shortcuts floating panel (PDF canvas area; open by default when a PDF is shown)
+  const [keyboardShortcutsOpen, setKeyboardShortcutsOpen] = useState(false);
+
   // Loading / error states
   const [analyzing, setAnalyzing]   = useState(false);
   const [generating, setGenerating] = useState(false);
@@ -141,6 +146,7 @@ export default function PdfFormEditorPage() {
   const embedded = useRef(isEmbedded());
 
   const dropRef = useRef(null);
+  const canvasAreaRef = useRef(null);
 
   // ── postMessage bridge (mapping feature) ──────────────────────────────────
 
@@ -303,23 +309,13 @@ export default function PdfFormEditorPage() {
     setSelectedIds(new Set());
   }, [selectedIds]);
 
-  /** Nudge selected field(s) in PDF space (points). dx → right, dy → up (PDF y-axis). */
-  const handleNudgeSelected = useCallback((dx, dy) => {
-    if (dx === 0 && dy === 0) return;
-    setFields((prev) =>
-      prev.map((f) => {
-        if (!selectedIds.has(f.id)) return f;
-        if (f.widget_type === 'radio' && Array.isArray(f.x) && Array.isArray(f.y)) {
-          return {
-            ...f,
-            x: f.x.map((vx) => vx + dx),
-            y: f.y.map((vy) => vy + dy),
-          };
-        }
-        return { ...f, x: f.x + dx, y: f.y + dy };
-      }),
-    );
-  }, [selectedIds]);
+  usePdfFormEditorKeyboard({
+    selectedIds,
+    setSelectedIds,
+    setActiveTool,
+    setFields,
+    onDeleteSelected: handleDelete,
+  });
 
   // ── Merge ──────────────────────────────────────────────────────────────────
 
@@ -421,42 +417,6 @@ export default function PdfFormEditorPage() {
     if (e.target === e.currentTarget) setSelectedIds(new Set());
   }, []);
 
-  // ── Active tool deselects on Escape ───────────────────────────────────────
-
-  useEffect(() => {
-    function isEditableEventTarget(target) {
-      if (!target || typeof target !== 'object') return false;
-      if (target.isContentEditable) return true;
-      const tag = (target.tagName || '').toLowerCase();
-      return tag === 'input' || tag === 'textarea' || tag === 'select';
-    }
-
-    function onKey(e) {
-      if (e.key === 'Escape') { setActiveTool(null); setSelectedIds(new Set()); }
-      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedIds.size > 0 && e.target.tagName === 'BODY') {
-        handleDelete();
-      }
-
-      if (selectedIds.size === 0) return;
-      if (isEditableEventTarget(e.target)) return;
-
-      const step = e.shiftKey ? 10 : 1;
-      let dx = 0;
-      let dy = 0;
-      switch (e.key) {
-        case 'ArrowLeft': dx = -step; break;
-        case 'ArrowRight': dx = step; break;
-        case 'ArrowUp': dy = step; break;
-        case 'ArrowDown': dy = -step; break;
-        default: return;
-      }
-      e.preventDefault();
-      handleNudgeSelected(dx, dy);
-    }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [selectedIds, handleDelete, handleNudgeSelected]);
-
   // ── Derived ────────────────────────────────────────────────────────────────
 
   const singleSelected = selectedIds.size === 1
@@ -509,9 +469,28 @@ export default function PdfFormEditorPage() {
       <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
         {/* Upload / canvas area */}
         <div
-          style={{ flex: 1, overflowY: 'auto', padding: 24, display: 'flex', flexDirection: 'column', alignItems: 'center', background: isDark ? '#111827' : '#f8fafc' }}
+          ref={canvasAreaRef}
+          style={{
+            flex: 1,
+            overflowY: 'auto',
+            padding: 24,
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            background: isDark ? '#111827' : '#f8fafc',
+            position: 'relative',
+          }}
           onClick={handleCanvasAreaClick}
         >
+          {pdfDoc && (
+            <KeyboardShortcutsFloating
+              isDark={isDark}
+              open={keyboardShortcutsOpen}
+              onOpenChange={setKeyboardShortcutsOpen}
+              containerRef={canvasAreaRef}
+            />
+          )}
+
           {!pdfDoc && !analyzing && (
             <div
               ref={dropRef}
