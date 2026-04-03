@@ -34,6 +34,7 @@ import PdfPageCanvas from './components/PdfPageCanvas';
 import FieldPropertiesPanel from './components/FieldPropertiesPanel';
 import SplitFieldModal from './components/SplitFieldModal';
 import KeyboardShortcutsFloating from './components/KeyboardShortcutsFloating';
+import { stringifyMappingDownloadPayload } from './utils/mappingDownloadSerialization';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${pdfjsLib.version}/build/pdf.worker.min.mjs`;
 
@@ -624,8 +625,7 @@ export default function PdfFormEditorPage() {
 
   const handleDownloadMapping = useCallback(() => {
     if (!pdfFile) return;
-    const payload = { version: 1, fields: mappings };
-    const json = JSON.stringify(payload, null, 2);
+    const json = stringifyMappingDownloadPayload({ version: 1, fields: mappings });
     const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
     triggerBlobDownload(blob, mappingDownloadFilename(pdfFile.name));
   }, [pdfFile, mappings]);
