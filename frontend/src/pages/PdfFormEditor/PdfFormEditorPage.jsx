@@ -253,6 +253,7 @@ export default function PdfFormEditorPage() {
   const [pendingPdfLabel, setPendingPdfLabel] = useState('');
   const [pendingMappingLabel, setPendingMappingLabel] = useState('');
   const [uploadInputsKey, setUploadInputsKey] = useState(0);
+  const [pendingEmbeddedInit, setPendingEmbeddedInit] = useState(null);
 
   // ── postMessage bridge (mapping feature) ──────────────────────────────────
 
@@ -266,6 +267,14 @@ export default function PdfFormEditorPage() {
         setRegistry(msg.registry);
         if (msg.mapping) {
           setMappings(msg.mapping.fields || {});
+        }
+        if (msg.pdfBytes && msg.pdfFileName) {
+          setPendingEmbeddedInit({
+            pdfBytes: msg.pdfBytes,
+            pdfFileName: msg.pdfFileName,
+            mapping: msg.mapping ?? null,
+            mappingFileName: msg.mappingFileName || '',
+          });
         }
       }
     }
@@ -401,6 +410,25 @@ export default function PdfFormEditorPage() {
       await tryLoadWithMappingPair(pdfFile, parsed.data, file.name);
     }
   }, [tryLoadWithMappingPair]);
+
+  useEffect(() => {
+    if (!pendingEmbeddedInit || pdfFile) return;
+
+    const preloadPdfFile = new File(
+      [pendingEmbeddedInit.pdfBytes],
+      pendingEmbeddedInit.pdfFileName,
+      { type: 'application/pdf' },
+    );
+    setPdfFile(preloadPdfFile);
+    setMappingUploadFileName(pendingEmbeddedInit.mappingFileName || '');
+    setPendingPdfLabel(preloadPdfFile.name);
+    setPendingMappingLabel(pendingEmbeddedInit.mappingFileName || '');
+    pendingPdfForMappingRef.current = preloadPdfFile;
+    pendingMappingPayloadRef.current = pendingEmbeddedInit.mapping;
+    pendingMappingFileNameRef.current = pendingEmbeddedInit.mappingFileName || '';
+    loadPdf(preloadPdfFile, pendingEmbeddedInit.mapping);
+    setPendingEmbeddedInit(null);
+  }, [loadPdf, pdfFile, pendingEmbeddedInit]);
 
   // ── Drag-and-drop on upload zone ───────────────────────────────────────────
 
