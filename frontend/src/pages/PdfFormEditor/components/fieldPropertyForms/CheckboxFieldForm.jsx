@@ -2,6 +2,7 @@ import React from 'react';
 import {
   ColorInput,
   FieldGroup,
+  MixedBooleanPickers,
   NumberInput,
   Row,
   SelectInput,
@@ -21,36 +22,80 @@ export const BULK_EDITABLE_KEYS = new Set([
   'border_width',
 ]);
 
-export default function CheckboxFieldForm({ field, onChange, isDark }) {
+function propDisabled(bulkMulti, key) {
+  return !!(bulkMulti && !BULK_EDITABLE_KEYS.has(key));
+}
+
+export default function CheckboxFieldForm({
+  field,
+  onChange,
+  isDark,
+  mixedKeys,
+  hideNameField,
+  bulkMultiSelect,
+}) {
+  const mk = mixedKeys ?? new Set();
+  const bm = !!bulkMultiSelect;
+
   return (
     <>
       <FieldGroup isDark={isDark}>
-        <Row label="Field name" isDark={isDark}>
-          <TextInput value={field.name} onChange={(v) => onChange('name', v)} placeholder="field_name" isDark={isDark} />
-        </Row>
-        <Row label="Tooltip" isDark={isDark}>
-          <TextInput value={field.tooltip} onChange={(v) => onChange('tooltip', v)} placeholder="Optional tooltip" isDark={isDark} />
-        </Row>
-      </FieldGroup>
-      <FieldGroup isDark={isDark} dividerTop>
-        <Row label="Required" isDark={isDark}>
-          <Toggle value={!!field.required} onChange={(v) => onChange('required', v)} isDark={isDark} />
-        </Row>
-        <Row label="Background" isDark={isDark}><ColorInput value={field.bg_color} onChange={(v) => onChange('bg_color', v)} isDark={isDark} /></Row>
-      </FieldGroup>
-      <FieldGroup isDark={isDark} dividerTop>
-        <Row label="Border width" isDark={isDark}><NumberInput value={field.border_width} onChange={(v) => onChange('border_width', v)} min={0} step={0.5} isDark={isDark} /></Row>
-        <Row label="Border color" isDark={isDark}><ColorInput value={field.border_color} onChange={(v) => onChange('border_color', v)} isDark={isDark} /></Row>
-      </FieldGroup>
-      <FieldGroup isDark={isDark} dividerTop>
-        <Row label="Size (pt)" isDark={isDark}><NumberInput value={field.size} onChange={(v) => onChange('size', v)} min={4} isDark={isDark} /></Row>
-        <Row label="Button style" isDark={isDark}>
-          <SelectInput value={field.button_style ?? ''} onChange={(v) => onChange('button_style', v)}
+        {!hideNameField && (
+          <Row label="Field name" isDark={isDark} muted={propDisabled(bm, 'name')}>
+            <TextInput value={field.name} onChange={(v) => onChange('name', v)} placeholder="field_name" isDark={isDark} disabled={propDisabled(bm, 'name')} />
+          </Row>
+        )}
+        <Row label={mk.has('tooltip') ? 'Tooltip (mixed)' : 'Tooltip'} isDark={isDark} muted={propDisabled(bm, 'tooltip')}>
+          <TextInput
+            value={mk.has('tooltip') ? '' : field.tooltip}
+            onChange={(v) => onChange('tooltip', v)}
+            placeholder={mk.has('tooltip') ? 'Mixed — type to set all' : 'Optional tooltip'}
             isDark={isDark}
-            options={[{ v: '', label: 'Default' }, { v: 'check', label: 'Check' }, { v: 'circle', label: 'Circle' }, { v: 'cross', label: 'Cross' }]}
+            disabled={propDisabled(bm, 'tooltip')}
           />
         </Row>
-        <Row label="Tick color" isDark={isDark} fullWidth><ColorInput value={field.tick_color} onChange={(v) => onChange('tick_color', v)} isDark={isDark} /></Row>
+      </FieldGroup>
+      <FieldGroup isDark={isDark} dividerTop>
+        <Row label="Required" isDark={isDark} muted={propDisabled(bm, 'required')}>
+          {mk.has('required') ? (
+            <MixedBooleanPickers onPick={(v) => onChange('required', v)} isDark={isDark} disabled={propDisabled(bm, 'required')} />
+          ) : (
+            <Toggle value={!!field.required} onChange={(v) => onChange('required', v)} isDark={isDark} disabled={propDisabled(bm, 'required')} />
+          )}
+        </Row>
+        <Row label={mk.has('bg_color') ? 'Background (mixed)' : 'Background'} isDark={isDark} muted={propDisabled(bm, 'bg_color')}>
+          <ColorInput value={mk.has('bg_color') ? null : field.bg_color} onChange={(v) => onChange('bg_color', v)} isDark={isDark} disabled={propDisabled(bm, 'bg_color')} />
+        </Row>
+      </FieldGroup>
+      <FieldGroup isDark={isDark} dividerTop>
+        <Row label={mk.has('border_width') ? 'Border width (mixed)' : 'Border width'} isDark={isDark} muted={propDisabled(bm, 'border_width')}>
+          <NumberInput value={mk.has('border_width') ? null : field.border_width} onChange={(v) => onChange('border_width', v)} min={0} step={0.5} isDark={isDark} disabled={propDisabled(bm, 'border_width')} />
+        </Row>
+        <Row label={mk.has('border_color') ? 'Border color (mixed)' : 'Border color'} isDark={isDark} muted={propDisabled(bm, 'border_color')}>
+          <ColorInput value={mk.has('border_color') ? null : field.border_color} onChange={(v) => onChange('border_color', v)} isDark={isDark} disabled={propDisabled(bm, 'border_color')} />
+        </Row>
+      </FieldGroup>
+      <FieldGroup isDark={isDark} dividerTop>
+        <Row label={mk.has('size') ? 'Size (pt) (mixed)' : 'Size (pt)'} isDark={isDark} muted={propDisabled(bm, 'size')}>
+          <NumberInput value={mk.has('size') ? null : field.size} onChange={(v) => onChange('size', v)} min={4} isDark={isDark} disabled={propDisabled(bm, 'size')} />
+        </Row>
+        <Row label="Button style" isDark={isDark} muted={propDisabled(bm, 'button_style')}>
+          <SelectInput
+            value={mk.has('button_style') ? '' : (field.button_style ?? '')}
+            onChange={(v) => onChange('button_style', v)}
+            isDark={isDark}
+            disabled={propDisabled(bm, 'button_style')}
+            options={[
+              { v: '', label: mk.has('button_style') ? 'Mixed' : 'Default' },
+              { v: 'check', label: 'Check' },
+              { v: 'circle', label: 'Circle' },
+              { v: 'cross', label: 'Cross' },
+            ]}
+          />
+        </Row>
+        <Row label={mk.has('tick_color') ? 'Tick color (mixed)' : 'Tick color'} isDark={isDark} fullWidth muted={propDisabled(bm, 'tick_color')}>
+          <ColorInput value={mk.has('tick_color') ? null : field.tick_color} onChange={(v) => onChange('tick_color', v)} isDark={isDark} disabled={propDisabled(bm, 'tick_color')} />
+        </Row>
       </FieldGroup>
     </>
   );

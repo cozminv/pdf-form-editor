@@ -19,9 +19,25 @@ export const FIELD_TYPE_FORMS = {
   signature: SignatureFieldForm,
 };
 
-export function FieldTypeForm({ field, onChange, isDark }) {
+export function FieldTypeForm({
+  field,
+  onChange,
+  isDark,
+  mixedKeys,
+  hideNameField,
+  bulkMultiSelect,
+}) {
   const Form = FIELD_TYPE_FORMS[field.widget_type] ?? TextFieldForm;
-  return <Form field={field} onChange={onChange} isDark={isDark} />;
+  return (
+    <Form
+      field={field}
+      onChange={onChange}
+      isDark={isDark}
+      mixedKeys={mixedKeys}
+      hideNameField={hideNameField}
+      bulkMultiSelect={bulkMultiSelect}
+    />
+  );
 }
 
 export {

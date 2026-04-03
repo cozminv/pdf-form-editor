@@ -1,17 +1,18 @@
 /**
  * FieldPropertiesPanel
  *
- * Right-side panel: single-field forms per widget type, or bulk-edit when
- * multiple fields are selected. Shared inputs live in FieldPropertyInputs.jsx;
- * bulk UI in BulkFieldPropertiesForm.jsx; per-type single-field forms in
- * fieldPropertyForms/; bulk key rules in utils/bulkFieldProperties.js.
+ * Right-side panel: single-field forms per widget type, or same-type bulk-edit
+ * (same layout as single-field) when multiple fields share one widget_type.
+ * Mixed-type multi-select shows a message only. Shared inputs in
+ * FieldPropertyInputs.jsx; per-type forms in fieldPropertyForms/;
+ * bulk helpers in utils/bulkFieldProperties.js.
  */
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
-import BulkFieldPropertiesForm from './BulkFieldPropertiesForm';
 import { FieldTypeForm } from './fieldPropertyForms';
 import FieldMappingSection from './FieldMappingSection';
+import { buildBulkSameTypeDisplay } from '../utils/bulkFieldProperties';
 
 const PANEL_WIDTH_STORAGE_KEY = 'pdfFormEditor.fieldPropertiesPanelWidth';
 const DEFAULT_PANEL_WIDTH = 360;
@@ -67,6 +68,11 @@ export default function FieldPropertiesPanel({
   );
 
   const singleField = selectedFields.length === 1 ? selectedFields[0] : null;
+
+  const bulkSameTypeDisplay = useMemo(
+    () => (selectedFields.length >= 2 ? buildBulkSameTypeDisplay(selectedFields) : null),
+    [selectedFields],
+  );
 
   const handleResizePointerDown = useCallback((e) => {
     if (e.button !== 0) return;
@@ -163,7 +169,9 @@ export default function FieldPropertiesPanel({
           <div style={gridStyle}>
             <div style={{ gridColumn: '1 / -1', display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
               <span style={{ fontSize: 12, fontWeight: 700, color: isDark ? '#e2e8f0' : '#1e293b', textTransform: 'uppercase', letterSpacing: 0.5 }}>
-                Multiple fields
+                {bulkSameTypeDisplay
+                  ? `${selectedFields.length} × ${selectedFields[0].widget_type} fields`
+                  : 'Multiple fields (mixed types)'}
               </span>
               <button
                 type="button"
@@ -179,7 +187,19 @@ export default function FieldPropertiesPanel({
                 Delete {selectedFields.length} fields
               </button>
             </div>
-            <BulkFieldPropertiesForm selectedFields={selectedFields} onChange={onChange} isDark={isDark} />
+            {!bulkSameTypeDisplay ? (
+              <p style={{ gridColumn: '1 / -1', margin: 0, fontSize: 13, lineHeight: 1.5, color: isDark ? '#94a3b8' : '#64748b' }}>
+                Bulk editing is only available when every selected field has the same type. Select fields of one type to edit shared properties.
+              </p>
+            ) : (
+              <FieldTypeForm
+                field={bulkSameTypeDisplay.displayField}
+                onChange={onChange}
+                isDark={isDark}
+                mixedKeys={bulkSameTypeDisplay.mixedKeys}
+                bulkMultiSelect
+              />
+            )}
           </div>
         ) : (
           <div style={gridStyle}>

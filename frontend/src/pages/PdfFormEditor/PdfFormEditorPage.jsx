@@ -542,16 +542,23 @@ export default function PdfFormEditorPage() {
   }, []);
 
   const handleFieldChange = useCallback((key, value) => {
-    setFields((prev) => prev.map((f) => {
-      if (selectedIds.size <= 1) {
-        const onlyId = selectedIds.size === 1 ? [...selectedIds][0] : null;
-        if (onlyId == null || f.id !== onlyId) return f;
-        return { ...f, [key]: value };
+    setFields((prev) => {
+      if (selectedIds.size > 1) {
+        const selected = prev.filter((field) => selectedIds.has(field.id));
+        const types = new Set(selected.map((field) => field.widget_type));
+        if (types.size > 1) return prev;
       }
-      if (!selectedIds.has(f.id)) return f;
-      if (!isBulkEditableKey(f.widget_type, key)) return f;
-      return { ...f, [key]: value };
-    }));
+      return prev.map((f) => {
+        if (selectedIds.size <= 1) {
+          const onlyId = selectedIds.size === 1 ? [...selectedIds][0] : null;
+          if (onlyId == null || f.id !== onlyId) return f;
+          return { ...f, [key]: value };
+        }
+        if (!selectedIds.has(f.id)) return f;
+        if (!isBulkEditableKey(f.widget_type, key)) return f;
+        return { ...f, [key]: value };
+      });
+    });
   }, [selectedIds]);
 
   const handleDelete = useCallback(() => {
