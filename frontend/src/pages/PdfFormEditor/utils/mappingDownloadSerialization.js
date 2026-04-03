@@ -12,8 +12,11 @@
  * when it is empty or whitespace (backend default is ""). Omits `transforms` when
  * empty (backend default is []).
  *
+ * Expression-only bindings with an empty or whitespace `expression` are omitted
+ * entirely (not written to the mapping file).
+ *
  * @param {object} binding
- * @returns {object}
+ * @returns {object|null}
  */
 export function serializeBindingForDownload(binding) {
   if (!binding || typeof binding !== 'object') return binding;
@@ -37,8 +40,13 @@ export function serializeBindingForDownload(binding) {
     return out;
   }
 
+  const exprRaw = binding.expression ?? '';
+  if (typeof exprRaw !== 'string' || exprRaw.trim() === '') {
+    return null;
+  }
+
   const out = {
-    expression: binding.expression ?? '',
+    expression: exprRaw.trim(),
   };
   if (transforms.length > 0) {
     out.transforms = transforms;
@@ -115,10 +123,13 @@ function stringifySerializedBindingForDownload(b) {
  */
 export function stringifyMappingDownloadPayload(payload) {
   const { version, fields } = payload;
-  const fieldBlocks = Object.entries(fields).map(([name, binding]) => {
-    const serialized = serializeBindingForDownload(binding);
-    const body = stringifySerializedBindingForDownload(serialized);
-    return `    ${JSON.stringify(name)}: ${body}`;
-  });
+  const fieldBlocks = Object.entries(fields)
+    .map(([name, binding]) => {
+      const serialized = serializeBindingForDownload(binding);
+      if (serialized == null) return null;
+      const body = stringifySerializedBindingForDownload(serialized);
+      return `    ${JSON.stringify(name)}: ${body}`;
+    })
+    .filter(Boolean);
   return `{\n  "version": ${version},\n  "fields": {\n${fieldBlocks.join(',\n')}\n  }\n}\n`;
 }
