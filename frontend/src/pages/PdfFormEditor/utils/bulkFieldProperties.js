@@ -1,63 +1,12 @@
 /**
- * Bulk field property keys per widget_type. Used only in the editor UI; the
- * generate endpoint receives the full field array and does not need a separate
- * bulk-patch API.
+ * Bulk field property helpers for the editor UI. Per-type allowed keys live
+ * alongside each field form (BULK_EDITABLE_KEYS) and are assembled in
+ * fieldPropertyForms/bulkEditableKeysByType.js.
  */
 
-/** @type {Record<string, Set<string>>} */
-export const BULK_EDITABLE_PROPERTIES = {
-  text: new Set([
-    'required',
-    'tooltip',
-    'width',
-    'height',
-    'font',
-    'font_size',
-    'font_color',
-    'alignment',
-    'multiline',
-    'max_length',
-    'comb',
-    'bg_color',
-    'border_color',
-    'border_width',
-  ]),
-  dropdown: new Set([
-    'required',
-    'tooltip',
-    'width',
-    'height',
-    'font',
-    'font_size',
-    'font_color',
-    'bg_color',
-    'border_color',
-    'border_width',
-  ]),
-  checkbox: new Set([
-    'required',
-    'tooltip',
-    'size',
-    'button_style',
-    'tick_color',
-    'bg_color',
-    'border_color',
-    'border_width',
-  ]),
-  radio: new Set([
-    'required',
-    'tooltip',
-    'size',
-    'button_style',
-    'shape',
-    'tick_color',
-    'bg_color',
-    'border_color',
-    'border_width',
-  ]),
-  image: new Set(['required', 'tooltip', 'width', 'height']),
-  signature: new Set(['required', 'tooltip', 'width', 'height']),
-};
+import { BULK_EDITABLE_PROPERTIES } from '../components/fieldPropertyForms/bulkEditableKeysByType';
+
+export { BULK_EDITABLE_PROPERTIES };
 
 /** Display order for bulk-edit controls */
 export const BULK_KEY_ORDER = [
