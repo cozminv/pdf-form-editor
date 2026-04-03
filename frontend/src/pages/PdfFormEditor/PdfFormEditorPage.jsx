@@ -503,7 +503,11 @@ export default function PdfFormEditorPage() {
         next.has(id) ? next.delete(id) : next.add(id);
         return next;
       }
-      return prev.size === 1 && prev.has(id) ? new Set() : new Set([id]);
+      // Plain click: always select this field. (Do not toggle off when already
+      // selected: React 18 Strict Mode invokes this updater twice in dev; a
+      // "click again to deselect" rule would clear selection on the 2nd call.)
+      // Deselect via empty canvas click or Escape.
+      return new Set([id]);
     });
   }, []);
 
