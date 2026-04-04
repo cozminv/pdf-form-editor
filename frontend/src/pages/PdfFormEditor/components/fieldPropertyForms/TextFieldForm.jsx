@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ColorInput,
   FieldGroup,
@@ -9,6 +9,11 @@ import {
   TextInput,
   Toggle,
 } from '../FieldPropertyInputs';
+import {
+  DEFAULT_TEXT_FIELD_FONT_SIZE_PT,
+  estimatedLineCountFromHeightPt,
+  suggestedTextFieldHeightPt,
+} from '../../utils/textFieldLayout';
 
 /** Property spec keys allowed for bulk edit when widget_type is `text`. */
 export const BULK_EDITABLE_KEYS = new Set([
@@ -43,6 +48,35 @@ export default function TextFieldForm({
   const mk = mixedKeys ?? new Set();
   const bm = !!bulkMultiSelect;
 
+  const fontSizeForHint = useMemo(() => {
+    const v = field.font_size;
+    return typeof v === 'number' && v > 0 ? v : null;
+  }, [field.font_size]);
+
+  const [targetLines, setTargetLines] = useState(() =>
+    estimatedLineCountFromHeightPt(field.height, field.font_size),
+  );
+
+  // Keep target line count in sync with the drawn box when you select or resize (height / font change).
+  useEffect(() => {
+    setTargetLines(estimatedLineCountFromHeightPt(field.height, field.font_size));
+  }, [field.id, field.height, field.font_size]);
+
+  const suggestedHeightPt = useMemo(
+    () => suggestedTextFieldHeightPt(fontSizeForHint, targetLines),
+    [fontSizeForHint, targetLines],
+  );
+
+  const linesFromDrawnHeight = useMemo(
+    () => estimatedLineCountFromHeightPt(field.height, field.font_size),
+    [field.height, field.font_size],
+  );
+
+  const showLineCountHelper = !bm && !!field.multiline;
+
+  const showMultilineExplicitHint =
+    !bm && !field.multiline && linesFromDrawnHeight >= 2;
+
   return (
     <>
       <FieldGroup isDark={isDark}>
@@ -74,6 +108,22 @@ export default function TextFieldForm({
         <Row label={mk.has('height') ? 'Height (pt) (mixed)' : 'Height (pt)'} isDark={isDark} muted={propDisabled(bm, 'height')}>
           <NumberInput value={mk.has('height') ? null : field.height} onChange={(v) => onChange('height', v)} min={1} isDark={isDark} disabled={propDisabled(bm, 'height')} />
         </Row>
+        {showMultilineExplicitHint && (
+          <Row label="Hint" isDark={isDark} fullWidth>
+            <p
+              style={{
+                margin: 0,
+                fontSize: 11,
+                lineHeight: 1.45,
+                color: isDark ? '#fbbf24' : '#b45309',
+              }}
+            >
+              This height fits about {linesFromDrawnHeight} lines. Turn on{' '}
+              <strong>Multiline</strong> if the field should accept multiple lines of text
+              (single-line fields stay one row in PDF viewers).
+            </p>
+          </Row>
+        )}
       </FieldGroup>
       <FieldGroup isDark={isDark} dividerTop>
         <Row label={mk.has('font_size') ? 'Font size (mixed)' : 'Font size'} isDark={isDark} muted={propDisabled(bm, 'font_size')}>
@@ -125,6 +175,47 @@ export default function TextFieldForm({
             <Toggle value={!!field.multiline} onChange={(v) => onChange('multiline', v)} isDark={isDark} disabled={propDisabled(bm, 'multiline')} />
           )}
         </Row>
+        {showLineCountHelper && (
+          <Row label="Target lines" isDark={isDark} fullWidth>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+                <NumberInput
+                  value={targetLines}
+                  onChange={(v) => setTargetLines(v == null || v < 1 ? 1 : Math.min(50, Math.floor(v)))}
+                  min={1}
+                  step={1}
+                  isDark={isDark}
+                />
+                <span style={{ fontSize: 11, color: isDark ? '#94a3b8' : '#64748b' }}>
+                  ≈ {suggestedHeightPt} pt tall
+                  {!fontSizeForHint &&
+                    ` (using ${DEFAULT_TEXT_FIELD_FONT_SIZE_PT} pt until font size is set)`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onChange('height', suggestedHeightPt)}
+                  style={{
+                    fontSize: 11,
+                    padding: '4px 10px',
+                    borderRadius: 5,
+                    border: `1px solid ${isDark ? '#475569' : '#cbd5e1'}`,
+                    background: isDark ? '#1e3a8a' : '#eff6ff',
+                    color: isDark ? '#93c5fd' : '#1d4ed8',
+                    cursor: 'pointer',
+                    fontWeight: 600,
+                  }}
+                >
+                  Apply height
+                </button>
+              </div>
+              <span style={{ fontSize: 10, color: isDark ? '#64748b' : '#94a3b8' }}>
+                Drawn box ≈ {linesFromDrawnHeight} line{linesFromDrawnHeight === 1 ? '' : 's'}; value
+                updates when you select or resize the field. Edit the number and Apply to set an exact
+                line count.
+              </span>
+            </div>
+          </Row>
+        )}
         <Row label={mk.has('max_length') ? 'Max length (mixed)' : 'Max length'} isDark={isDark} muted={propDisabled(bm, 'max_length')}>
           <NumberInput value={mk.has('max_length') ? null : field.max_length} onChange={(v) => onChange('max_length', v)} min={1} step={1} isDark={isDark} disabled={propDisabled(bm, 'max_length')} />
         </Row>
