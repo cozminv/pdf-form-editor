@@ -57,6 +57,9 @@ function uid() {
  * these defaults because the field object is mutated via handleFieldChange.
  */
 function defaultField(widget_type, page_number, x, y, width, height, documentStyle = {}) {
+  // Do not seed `font` from document_style — new fields inherit AcroForm /DA until the user picks a font.
+  const documentStyleNoFont = { ...documentStyle };
+  delete documentStyleNoFont.font;
   const base = {
     id: uid(),
     widget_type,
@@ -64,7 +67,7 @@ function defaultField(widget_type, page_number, x, y, width, height, documentSty
     page_number,
     required: false,
     tooltip: '',
-    ...documentStyle,
+    ...documentStyleNoFont,
   };
   if (widget_type === 'checkbox') return { ...base, x, y, size: Math.min(width, height) };
   if (widget_type === 'radio')    return { ...base, x: [x], y: [y], size: Math.min(width, height) };

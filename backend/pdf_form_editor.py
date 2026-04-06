@@ -657,6 +657,9 @@ def _apply_field_styles_from_specs(output_bytes: bytes, field_specs: list[dict])
     If the spec does not carry a given property (e.g. the original field had
     no background color), the entry PyPDFForm added is deleted so the viewer
     uses its own neutral default instead of PyPDFForm's blue highlight.
+
+    For ``font``: when absent or empty, the widget-level ``/DA`` entry is
+    removed so default appearance is inherited (e.g. from AcroForm ``/DA``).
     """
     spec_by_name: dict[str, dict] = {s["name"]: s for s in field_specs}
 
@@ -688,11 +691,19 @@ def _apply_field_styles_from_specs(output_bytes: bytes, field_specs: list[dict])
 
             # /DA — Default Appearance (text and dropdown only)
             if wt in ("text", "dropdown"):
-                font = spec.get("font") or "Helv"
-                font_size = spec.get("font_size", 0)  # 0 = auto-fit; preserve it
-                fc = spec.get("font_color") or [0, 0, 0]
-                da_str = f"/{font} {font_size} Tf {fc[0]} {fc[1]} {fc[2]} rg"
-                a[NameObject("/DA")] = create_string_object(da_str)
+                explicit_font = spec.get("font")
+                if explicit_font not in (None, ""):
+                    font = str(explicit_font)
+                    font_size = spec.get("font_size", 0)  # 0 = auto-fit; preserve it
+                    fc = spec.get("font_color") or [0, 0, 0]
+                    da_str = f"/{font} {font_size} Tf {fc[0]} {fc[1]} {fc[2]} rg"
+                    a[NameObject("/DA")] = create_string_object(da_str)
+                else:
+                    # Inherit default appearance from AcroForm (or viewer defaults)
+                    if NameObject("/DA") in a:
+                        del a[NameObject("/DA")]
+                    elif "/DA" in a:
+                        del a["/DA"]
 
             # /Q — text alignment
             if wt == "text" and "alignment" in spec:

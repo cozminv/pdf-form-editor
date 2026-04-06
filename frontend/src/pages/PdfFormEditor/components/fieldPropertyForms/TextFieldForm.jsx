@@ -14,6 +14,7 @@ import {
   estimatedLineCountFromHeightPt,
   suggestedTextFieldHeightPt,
 } from '../../utils/textFieldLayout';
+import PdfStandardFontSelect from '../PdfStandardFontSelect';
 
 /** Property spec keys allowed for bulk edit when widget_type is `text`. */
 export const BULK_EDITABLE_KEYS = new Set([
@@ -126,6 +127,20 @@ export default function TextFieldForm({
         )}
       </FieldGroup>
       <FieldGroup isDark={isDark} dividerTop>
+        <Row
+          label={mk.has('font') ? 'Font (mixed)' : 'Font'}
+          isDark={isDark}
+          fullWidth
+          muted={propDisabled(bm, 'font')}
+        >
+          <PdfStandardFontSelect
+            font={mk.has('font') ? undefined : field.font}
+            onChange={(v) => onChange('font', v)}
+            isDark={isDark}
+            disabled={propDisabled(bm, 'font')}
+            mixed={mk.has('font')}
+          />
+        </Row>
         <Row label={mk.has('font_size') ? 'Font size (mixed)' : 'Font size'} isDark={isDark} muted={propDisabled(bm, 'font_size')}>
           <NumberInput value={mk.has('font_size') ? null : field.font_size} onChange={(v) => onChange('font_size', v)} min={4} isDark={isDark} disabled={propDisabled(bm, 'font_size')} />
         </Row>
