@@ -283,7 +283,15 @@ FieldPropertiesPanel.propTypes = {
   onBindingChange:  PropTypes.func,              // (binding) => void
   registry:         PropTypes.shape({
     expressions: PropTypes.array,
-    providers:   PropTypes.arrayOf(PropTypes.string),
+    providers:   PropTypes.arrayOf(
+      PropTypes.oneOfType([
+        PropTypes.string,
+        PropTypes.shape({
+          name:             PropTypes.string.isRequired,
+          args_placeholder: PropTypes.string,
+        }),
+      ]),
+    ),
   }),
 };
 

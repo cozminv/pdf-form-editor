@@ -19,7 +19,7 @@
  *                                   { expression, provider, provider_args, transforms, fallback,
  *                                     source_kind? } — source_kind is editor-only (not in mapping JSON)
  * onBindingChange (binding) => void
- * registry       {{ expressions: [{path,label,type}], providers: string[] } | null}
+ * registry       {{ expressions: [...], providers: [{ name, args_placeholder }] } | null}
  * isDark         {boolean}
  */
 
@@ -102,6 +102,25 @@ function parseProviderArgsDraft(text) {
     return { ok: false, error: 'Must be a JSON object, e.g. {"index": 0}' };
   }
   return { ok: true, value: Object.keys(parsed).length === 0 ? null : parsed };
+}
+
+function normalizeProviderEntry(raw) {
+  if (typeof raw === 'string') return { name: raw, args_placeholder: '' };
+  return {
+    name: raw?.name ?? '',
+    args_placeholder: typeof raw?.args_placeholder === 'string' ? raw.args_placeholder : '',
+  };
+}
+
+/** Registry-driven hint for the args textarea (not a stored value until blur-commit). */
+function providerArgsPlaceholderFor(registry, providerName) {
+  const n = (providerName || '').trim();
+  if (!n || !registry?.providers?.length) return '';
+  for (const raw of registry.providers) {
+    const p = normalizeProviderEntry(raw);
+    if (p.name === n) return p.args_placeholder || '';
+  }
+  return '';
 }
 
 // ---------------------------------------------------------------------------
@@ -292,6 +311,7 @@ export default function FieldMappingSection({ fieldName, binding, onBindingChang
 
   const sectionBorder = `1px solid ${isDark ? '#1e3a5f' : '#bfdbfe'}`;
   const sectionBg = isDark ? '#0f1e35' : '#eff6ff';
+  const argsPlaceholder = providerArgsPlaceholderFor(registry, current.provider);
 
   return (
     <div
@@ -367,9 +387,12 @@ export default function FieldMappingSection({ fieldName, binding, onBindingChang
               style={fieldStyle(isDark)}
             >
               <option value="">— select provider —</option>
-              {registry.providers.map((p) => (
-                <option key={p} value={p}>{p}</option>
-              ))}
+              {registry.providers.map((raw) => {
+                const p = normalizeProviderEntry(raw);
+                return (
+                  <option key={p.name} value={p.name}>{p.name}</option>
+                );
+              })}
             </select>
           ) : (
             <input
@@ -396,9 +419,8 @@ export default function FieldMappingSection({ fieldName, binding, onBindingChang
               setProviderArgsError('');
             }}
             onBlur={commitProviderArgsFromDraft}
-            placeholder={
-              '{"index": 0, "field": "display_name"} or {"max_lines": 4} — optional'
-            }
+            placeholder={argsPlaceholder || undefined}
+            title={argsPlaceholder || undefined}
             spellCheck={false}
             style={{
               ...textareaStyle(isDark),
@@ -419,7 +441,9 @@ export default function FieldMappingSection({ fieldName, binding, onBindingChang
             </span>
           ) : (
             <span style={{ fontSize: 9, color: isDark ? '#64748b' : '#94a3b8' }}>
-              Required for some providers (e.g. admission.medication_field). Leave empty if none.
+              {argsPlaceholder
+                ? 'Blur to apply. The hint is not written to the mapping file unless you change it.'
+                : 'Optional JSON object. Blur to apply.'}
             </span>
           )}
         </div>
@@ -488,7 +512,15 @@ FieldMappingSection.propTypes = {
       label: PropTypes.string.isRequired,
       type:  PropTypes.string,
     })),
-    providers: PropTypes.arrayOf(PropTypes.string),
+    providers: PropTypes.arrayOf(
+      PropTypes.oneOfType([
+        PropTypes.string,
+        PropTypes.shape({
+          name:             PropTypes.string.isRequired,
+          args_placeholder: PropTypes.string,
+        }),
+      ]),
+    ),
   }),
   isDark:          PropTypes.bool.isRequired,
 };

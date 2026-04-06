@@ -35,7 +35,10 @@ import FieldPropertiesPanel from './components/FieldPropertiesPanel';
 import { isBulkEditableKey } from './utils/bulkFieldProperties';
 import SplitFieldModal from './components/SplitFieldModal';
 import KeyboardShortcutsFloating from './components/KeyboardShortcutsFloating';
-import { stringifyMappingDownloadPayload } from './utils/mappingDownloadSerialization';
+import {
+  buildProviderArgsPlaceholdersByName,
+  stringifyMappingDownloadPayload,
+} from './utils/mappingDownloadSerialization';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${pdfjsLib.version}/build/pdf.worker.min.mjs`;
 
@@ -731,10 +734,14 @@ export default function PdfFormEditorPage() {
 
   const handleDownloadMapping = useCallback(() => {
     if (!pdfFile) return;
-    const json = stringifyMappingDownloadPayload({ version: 1, fields: mappings });
+    const providerArgsPlaceholdersByName = buildProviderArgsPlaceholdersByName(registry);
+    const json = stringifyMappingDownloadPayload(
+      { version: 1, fields: mappings },
+      { providerArgsPlaceholdersByName },
+    );
     const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
     triggerBlobDownload(blob, mappingDownloadFilename(pdfFile.name));
-  }, [pdfFile, mappings]);
+  }, [pdfFile, mappings, registry]);
 
   const handleDownload = useCallback(async () => {
     if (!pdfFile) return;

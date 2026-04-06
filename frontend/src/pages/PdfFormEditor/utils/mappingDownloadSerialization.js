@@ -6,6 +6,72 @@
  */
 
 /**
+ * @param {unknown} a
+ * @param {unknown} b
+ * @returns {boolean}
+ */
+function deepEqual(a, b) {
+  if (a === b) return true;
+  if (a == null || b == null) return false;
+  if (typeof a !== 'object' || typeof b !== 'object') return a === b;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) {
+    if (a.length !== b.length) return false;
+    return a.every((v, i) => deepEqual(v, b[i]));
+  }
+  const keysA = Object.keys(a).sort();
+  const keysB = Object.keys(b).sort();
+  if (keysA.length !== keysB.length) return false;
+  return keysA.every((k) => keysB.includes(k) && deepEqual(a[k], b[k]));
+}
+
+/**
+ * Parse registry placeholder text into a plain object, or null if not a JSON object.
+ * @param {string} placeholderText
+ * @returns {object|null}
+ */
+function canonicalArgsFromPlaceholder(placeholderText) {
+  const t = (placeholderText || '').trim();
+  if (!t) return null;
+  try {
+    const parsed = JSON.parse(t);
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * True when committed args are exactly the editor hint for this provider (omit from file).
+ * @param {object} providerArgs
+ * @param {string} placeholderText
+ * @returns {boolean}
+ */
+function providerArgsMatchesRegistryPlaceholder(providerArgs, placeholderText) {
+  const canonical = canonicalArgsFromPlaceholder(placeholderText);
+  if (canonical == null) return false;
+  return deepEqual(providerArgs, canonical);
+}
+
+/**
+ * Build the map used when serializing: provider name → args_placeholder from GET data-registry.
+ * @param {{ providers?: Array<{name?: string, args_placeholder?: string}|string> } | null} registry
+ * @returns {Record<string, string>}
+ */
+export function buildProviderArgsPlaceholdersByName(registry) {
+  const out = {};
+  for (const raw of registry?.providers ?? []) {
+    if (typeof raw === 'string') {
+      if (raw) out[raw] = '';
+    } else if (raw && typeof raw.name === 'string' && raw.name) {
+      out[raw.name] = raw.args_placeholder ?? '';
+    }
+  }
+  return out;
+}
+
+/**
  * Build a JSON-serializable binding where `expression` and `provider` are mutually
  * exclusive (aligned with backend FieldBinding). UI-only keys such as `source_kind`
  * are never written. Omits `provider` / `provider_args` for dot-path bindings and
@@ -13,27 +79,42 @@
  * when it is empty or whitespace (backend default is ""). Omits `transforms` when
  * empty (backend default is []).
  *
+ * When `options.providerArgsPlaceholdersByName` is set, `provider_args` that match
+ * the registry hint for that provider (same JSON object) are omitted so hints are
+ * not persisted unless the author changes them.
+ *
  * Expression-only bindings with an empty or whitespace `expression` are omitted
  * entirely (not written to the mapping file).
  *
  * @param {object} binding
+ * @param {{ providerArgsPlaceholdersByName?: Record<string, string> }} [options]
  * @returns {object|null}
  */
-export function serializeBindingForDownload(binding) {
+export function serializeBindingForDownload(binding, options = {}) {
   if (!binding || typeof binding !== 'object') return binding;
   const transforms = binding.transforms ?? [];
   const fallbackRaw = binding.fallback ?? '';
   const hasFallback = typeof fallbackRaw === 'string' && fallbackRaw.trim() !== '';
   const prov = binding.provider;
   const hasProvider = typeof prov === 'string' && prov.trim() !== '';
+  const placeholders = options.providerArgsPlaceholdersByName || {};
 
   if (hasProvider) {
-    const out = { provider: prov };
+    const name = prov.trim();
+    const out = { provider: name };
     if (transforms.length > 0) {
       out.transforms = transforms;
     }
-    if (binding.provider_args != null) {
-      out.provider_args = binding.provider_args;
+    let args = binding.provider_args;
+    const ph = placeholders[name] ?? '';
+    if (
+      args != null
+      && providerArgsMatchesRegistryPlaceholder(args, ph)
+    ) {
+      args = undefined;
+    }
+    if (args != null) {
+      out.provider_args = args;
     }
     if (hasFallback) {
       out.fallback = fallbackRaw;
@@ -133,11 +214,15 @@ function stringifySerializedBindingForDownload(b) {
  * @param {{ version: number, fields: Record<string, object> }} payload
  * @returns {string}
  */
-export function stringifyMappingDownloadPayload(payload) {
+/**
+ * @param {{ version: number, fields: Record<string, object> }} payload
+ * @param {{ providerArgsPlaceholdersByName?: Record<string, string> }} [options]
+ */
+export function stringifyMappingDownloadPayload(payload, options = {}) {
   const { version, fields } = payload;
   const fieldBlocks = Object.entries(fields)
     .map(([name, binding]) => {
-      const serialized = serializeBindingForDownload(binding);
+      const serialized = serializeBindingForDownload(binding, options);
       if (serialized == null) return null;
       const body = stringifySerializedBindingForDownload(serialized);
       return `    ${JSON.stringify(name)}: ${body}`;
