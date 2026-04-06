@@ -542,6 +542,28 @@ export default function PdfFormEditorPage() {
   }, []);
 
   const handleFieldChange = useCallback((key, value) => {
+    // Mappings are keyed by AcroForm field name — keep bindings when the user renames.
+    if (
+      MAPPING_ENABLED
+      && key === 'name'
+      && selectedIds.size === 1
+    ) {
+      const onlyId = [...selectedIds][0];
+      const target = fields.find((f) => f.id === onlyId);
+      const oldName = target?.name;
+      const newName = value == null ? '' : String(value);
+      if (target && typeof oldName === 'string' && oldName !== newName) {
+        setMappings((prev) => {
+          if (!Object.prototype.hasOwnProperty.call(prev, oldName)) return prev;
+          const next = { ...prev };
+          const binding = next[oldName];
+          delete next[oldName];
+          next[newName] = binding;
+          return next;
+        });
+      }
+    }
+
     setFields((prev) => {
       if (selectedIds.size > 1) {
         const selected = prev.filter((field) => selectedIds.has(field.id));
@@ -559,12 +581,24 @@ export default function PdfFormEditorPage() {
         return { ...f, [key]: value };
       });
     });
-  }, [selectedIds]);
+  }, [selectedIds, fields]);
 
   const handleDelete = useCallback(() => {
+    if (MAPPING_ENABLED) {
+      const namesToDrop = fields
+        .filter((f) => selectedIds.has(f.id))
+        .map((f) => f.name);
+      if (namesToDrop.length > 0) {
+        setMappings((prev) => {
+          const next = { ...prev };
+          namesToDrop.forEach((n) => { delete next[n]; });
+          return next;
+        });
+      }
+    }
     setFields((prev) => prev.filter((f) => !selectedIds.has(f.id)));
     setSelectedIds(new Set());
-  }, [selectedIds]);
+  }, [selectedIds, fields]);
 
   usePdfFormEditorKeyboard({
     selectedIds,
@@ -590,6 +624,24 @@ export default function PdfFormEditorPage() {
       ...prev.filter((f) => !selectedIds.has(f.id)),
       merged,
     ]);
+    if (MAPPING_ENABLED) {
+      setMappings((prev) => {
+        const next = { ...prev };
+        let carried = null;
+        for (const f of selected) {
+          const b = prev[f.name];
+          if (b != null && typeof b === 'object') {
+            carried = b;
+            break;
+          }
+        }
+        selected.forEach((f) => { delete next[f.name]; });
+        if (carried) {
+          next[merged.name] = carried;
+        }
+        return next;
+      });
+    }
     setSelectedIds(new Set([merged.id]));
   }, [fields, selectedIds]);
 
@@ -604,14 +656,20 @@ export default function PdfFormEditorPage() {
 
   const handleSplitConfirm = useCallback(({ direction, count }) => {
     if (!splitTarget) return;
-    const { x, y, width, height, name } = splitTarget;
+    // Use latest field from state so name/geometry match after edits while the modal is open.
+    const current = fields.find((f) => f.id === splitTarget.id);
+    if (!current || current.widget_type !== 'text') {
+      setSplitTarget(null);
+      return;
+    }
+    const { x, y, width, height, name } = current;
     const newFields = Array.from({ length: count }, (_, i) => {
       const sliceW = direction === 'horizontal' ? width / count : width;
       const sliceH = direction === 'vertical'   ? height / count : height;
       const sliceX = direction === 'horizontal' ? x + i * sliceW : x;
       const sliceY = direction === 'vertical'   ? y + i * sliceH : y;
       return {
-        ...splitTarget,
+        ...current,
         id: uid(),
         name: `${name}_${i}`,
         x: sliceX,
@@ -651,7 +709,7 @@ export default function PdfFormEditorPage() {
     }
     setSelectedIds(new Set(newFields.map((f) => f.id)));
     setSplitTarget(null);
-  }, [splitTarget]);
+  }, [splitTarget, fields]);
 
   // ── Download ───────────────────────────────────────────────────────────────
 
