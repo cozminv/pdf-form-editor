@@ -38,14 +38,41 @@ function handleStyle(pos) {
 }
 
 // ── Color per field type ─────────────────────────────────────────────────────
+// Fills use type color only when a data mapping exists; selection alone does not darken the fill.
 const TYPE_COLORS = {
-  text:      { border: '#3b82f6', bg: 'rgba(59,130,246,0.10)' },
-  checkbox:  { border: '#10b981', bg: 'rgba(16,185,129,0.10)' },
-  dropdown:  { border: '#8b5cf6', bg: 'rgba(139,92,246,0.10)' },
-  radio:     { border: '#f59e0b', bg: 'rgba(245,158,11,0.10)' },
-  image:     { border: '#ec4899', bg: 'rgba(236,72,153,0.10)' },
-  signature: { border: '#ef4444', bg: 'rgba(239,68,68,0.10)' },
+  text: {
+    border: '#3b82f6',
+    bgMappedUnselected: 'rgba(59,130,246,0.26)',
+    bgMappedSelected: 'rgba(59,130,246,0.20)',
+  },
+  checkbox: {
+    border: '#10b981',
+    bgMappedUnselected: 'rgba(16,185,129,0.26)',
+    bgMappedSelected: 'rgba(16,185,129,0.20)',
+  },
+  dropdown: {
+    border: '#8b5cf6',
+    bgMappedUnselected: 'rgba(139,92,246,0.26)',
+    bgMappedSelected: 'rgba(139,92,246,0.20)',
+  },
+  radio: {
+    border: '#f59e0b',
+    bgMappedUnselected: 'rgba(245,158,11,0.26)',
+    bgMappedSelected: 'rgba(245,158,11,0.20)',
+  },
+  image: {
+    border: '#ec4899',
+    bgMappedUnselected: 'rgba(236,72,153,0.26)',
+    bgMappedSelected: 'rgba(236,72,153,0.20)',
+  },
+  signature: {
+    border: '#ef4444',
+    bgMappedUnselected: 'rgba(239,68,68,0.26)',
+    bgMappedSelected: 'rgba(239,68,68,0.20)',
+  },
 };
+
+const BG_UNSELECTED_PLAIN = 'rgba(255,255,255,0.04)';
 
 // ── Component ────────────────────────────────────────────────────────────────
 export default function FieldBox({
@@ -55,6 +82,7 @@ export default function FieldBox({
   screenW,
   screenH,
   isSelected,
+  hasDataMapping,
   onSelect,
   onMove,
   onResize,
@@ -63,6 +91,10 @@ export default function FieldBox({
   const resizeStart = useRef(null);
 
   const colors = TYPE_COLORS[field.widget_type] ?? TYPE_COLORS.text;
+
+  const backgroundColor = hasDataMapping
+    ? (isSelected ? colors.bgMappedSelected : colors.bgMappedUnselected)
+    : BG_UNSELECTED_PLAIN;
 
   // ── Drag ──────────────────────────────────────────────────────────────────
   const handleMouseDownMove = useCallback(
@@ -147,7 +179,7 @@ export default function FieldBox({
         width: Math.max(12, screenW),
         height: Math.max(12, screenH),
         border: `2px ${isSelected ? 'solid' : 'dashed'} ${colors.border}`,
-        backgroundColor: isSelected ? colors.bg : 'rgba(255,255,255,0.04)',
+        backgroundColor,
         boxSizing: 'border-box',
         cursor: 'move',
         userSelect: 'none',
@@ -199,13 +231,18 @@ export default function FieldBox({
 }
 
 FieldBox.propTypes = {
-  field:      PropTypes.object.isRequired,
-  screenX:    PropTypes.number.isRequired,
-  screenY:    PropTypes.number.isRequired,
-  screenW:    PropTypes.number.isRequired,
-  screenH:    PropTypes.number.isRequired,
-  isSelected: PropTypes.bool.isRequired,
-  onSelect:   PropTypes.func.isRequired,  // (id, shiftKey) => void
-  onMove:     PropTypes.func.isRequired,  // (id, newScreenX, newScreenY) => void
-  onResize:   PropTypes.func.isRequired,  // (id, newSX, newSY, newSW, newSH) => void
+  field:          PropTypes.object.isRequired,
+  screenX:        PropTypes.number.isRequired,
+  screenY:        PropTypes.number.isRequired,
+  screenW:        PropTypes.number.isRequired,
+  screenH:        PropTypes.number.isRequired,
+  isSelected:     PropTypes.bool.isRequired,
+  hasDataMapping: PropTypes.bool,
+  onSelect:       PropTypes.func.isRequired,  // (id, shiftKey) => void
+  onMove:         PropTypes.func.isRequired,  // (id, newScreenX, newScreenY) => void
+  onResize:       PropTypes.func.isRequired,  // (id, newSX, newSY, newSW, newSH) => void
+};
+
+FieldBox.defaultProps = {
+  hasDataMapping: false,
 };

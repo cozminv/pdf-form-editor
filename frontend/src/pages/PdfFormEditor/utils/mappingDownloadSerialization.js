@@ -58,6 +58,17 @@ export function serializeBindingForDownload(binding) {
 }
 
 /**
+ * True when the binding would be written to a mapping file (non-empty expression or provider,
+ * with the same rules as {@link serializeBindingForDownload}).
+ *
+ * @param {object|null|undefined} binding
+ * @returns {boolean}
+ */
+export function isBindingConfigured(binding) {
+  return serializeBindingForDownload(binding) != null;
+}
+
+/**
  * JSON-like string for transform steps: spaces after `{`, before `}`, after `,` and `:`.
  * Supports plain objects, arrays, and JSON primitives (for nested args).
  *

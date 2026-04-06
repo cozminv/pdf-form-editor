@@ -18,6 +18,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import PropTypes from 'prop-types';
 import * as pdfjsLib from 'pdfjs-dist';
 import FieldBox from './FieldBox';
+import { isBindingConfigured } from '../utils/mappingDownloadSerialization';
 
 // Configure worker — use CDN so we don't need a custom Vite config
 pdfjsLib.GlobalWorkerOptions.workerSrc = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${pdfjsLib.version}/build/pdf.worker.min.mjs`;
@@ -56,6 +57,7 @@ export default function PdfPageCanvas({
   onFieldMove,
   onFieldResize,
   onFieldSelect,
+  mappings,
 }) {
   const canvasRef = useRef(null);
   const [scale, setScale] = useState(1);
@@ -146,6 +148,9 @@ export default function PdfPageCanvas({
 
   // ── Coordinate-convert each field for rendering ────────────────────────────
   const renderedFields = fields.map((f) => {
+    const bindingForField = mappings?.[f.name];
+    const hasDataMapping = isBindingConfigured(bindingForField);
+
     // Radio groups: x and y are arrays — render each button separately
     if (f.widget_type === 'radio' && Array.isArray(f.x)) {
       const size = (f.size ?? 14);
@@ -158,6 +163,7 @@ export default function PdfPageCanvas({
             field={{ ...f, id: `${f.id}_r${idx}`, _radioIdx: idx }}
             screenX={sx} screenY={sy} screenW={sw} screenH={sh}
             isSelected={selectedIds.has(f.id)}
+            hasDataMapping={hasDataMapping}
             onSelect={() => onFieldSelect(f.id, false)}
             onMove={(_, nsx, nsy) => {
               const { x: nx, y: ny } = screenToPdf(nsx, nsy, sw, sh, pageH, scale);
@@ -179,6 +185,7 @@ export default function PdfPageCanvas({
         field={f}
         screenX={sx} screenY={sy} screenW={sw} screenH={sh}
         isSelected={selectedIds.has(f.id)}
+        hasDataMapping={hasDataMapping}
         onSelect={onFieldSelect}
         onMove={(id, nsx, nsy) => {
           const { x: nx, y: ny } = screenToPdf(nsx, nsy, sw, sh, pageH, scale);
@@ -249,4 +256,9 @@ PdfPageCanvas.propTypes = {
   onFieldMove:   PropTypes.func.isRequired,
   onFieldResize: PropTypes.func.isRequired,
   onFieldSelect: PropTypes.func.isRequired,
+  mappings:      PropTypes.object,
+};
+
+PdfPageCanvas.defaultProps = {
+  mappings: {},
 };

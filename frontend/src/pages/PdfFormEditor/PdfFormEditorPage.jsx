@@ -921,6 +921,7 @@ export default function PdfFormEditorPage() {
               onFieldResize={handleFieldResize}
               onFieldSelect={handleFieldSelect}
               isDark={isDark}
+              mappings={MAPPING_ENABLED ? mappings : {}}
             />
           ))}
         </div>
