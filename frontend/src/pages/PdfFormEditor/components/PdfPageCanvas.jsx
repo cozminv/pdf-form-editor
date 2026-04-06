@@ -44,6 +44,38 @@ export function screenToPdf(sx, sy, sw, sh, pageH, scale) {
 // Default display width in pixels; scale is derived from page width
 const CANVAS_DISPLAY_WIDTH = 780;
 
+/** Average RGB (0–1) from canvas pixels in the given screen-space rectangle (canvas pixel coords). */
+function averageRgb01FromCanvasRegion(canvas, sx, sy, sw, sh) {
+  const ctx = canvas.getContext('2d');
+  if (!ctx || canvas.width < 1 || canvas.height < 1) return [0, 0, 0];
+
+  const x0 = Math.min(sx, sx + sw);
+  const y0 = Math.min(sy, sy + sh);
+  const x1 = Math.max(sx, sx + sw);
+  const y1 = Math.max(sy, sy + sh);
+
+  const ix = Math.max(0, Math.floor(x0));
+  const iy = Math.max(0, Math.floor(y0));
+  const iw = Math.min(canvas.width, Math.ceil(x1)) - ix;
+  const ih = Math.min(canvas.height, Math.ceil(y1)) - iy;
+
+  if (iw < 1 || ih < 1) return [0, 0, 0];
+
+  const imageData = ctx.getImageData(ix, iy, iw, ih);
+  const { data } = imageData;
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  const n = data.length / 4;
+  if (n < 1) return [0, 0, 0];
+  for (let i = 0; i < data.length; i += 4) {
+    r += data[i];
+    g += data[i + 1];
+    b += data[i + 2];
+  }
+  return [r / n / 255, g / n / 255, b / n / 255];
+}
+
 // ── Component ────────────────────────────────────────────────────────────────
 
 export default function PdfPageCanvas({
@@ -58,6 +90,8 @@ export default function PdfPageCanvas({
   onFieldResize,
   onFieldSelect,
   mappings,
+  colorSampleMode,
+  onColorSampleComplete,
 }) {
   const canvasRef = useRef(null);
   const [scale, setScale] = useState(1);
@@ -146,6 +180,61 @@ export default function PdfPageCanvas({
     [activeTool, pageH, scale, pageData.page_number, onFieldPlace],
   );
 
+  // ── Sample average color from PDF canvas (rectangle drag) ───────────────────
+  const handleColorSampleMouseDown = useCallback(
+    (e) => {
+      if (!colorSampleMode || e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      const canvas = canvasRef.current;
+      if (!canvas || !onColorSampleComplete) return;
+
+      const rect = e.currentTarget.getBoundingClientRect();
+      const startSx = e.clientX - rect.left;
+      const startSy = e.clientY - rect.top;
+
+      const ghost = document.createElement('div');
+      ghost.style.cssText = `position:absolute;border:2px dashed #0d9488;background:rgba(13,148,136,0.12);box-sizing:border-box;pointer-events:none;left:${startSx}px;top:${startSy}px;width:0;height:0;z-index:55`;
+      e.currentTarget.appendChild(ghost);
+
+      const overlay = e.currentTarget;
+
+      function onMouseMove(mv) {
+        const ox = mv.clientX - rect.left;
+        const oy = mv.clientY - rect.top;
+        const sx = Math.min(startSx, ox);
+        const sy = Math.min(startSy, oy);
+        const sw = Math.abs(ox - startSx);
+        const sh = Math.abs(oy - startSy);
+        ghost.style.left = `${sx}px`;
+        ghost.style.top = `${sy}px`;
+        ghost.style.width = `${sw}px`;
+        ghost.style.height = `${sh}px`;
+      }
+
+      function onMouseUp(mu) {
+        document.removeEventListener('mousemove', onMouseMove);
+        document.removeEventListener('mouseup', onMouseUp);
+        overlay.removeChild(ghost);
+
+        const ox = mu.clientX - rect.left;
+        const oy = mu.clientY - rect.top;
+        const sx = Math.min(startSx, ox);
+        const sy = Math.min(startSy, oy);
+        const sw = Math.max(Math.abs(ox - startSx), 4);
+        const sh = Math.max(Math.abs(oy - startSy), 4);
+
+        const rgb01 = averageRgb01FromCanvasRegion(canvas, sx, sy, sw, sh);
+        onColorSampleComplete(rgb01);
+      }
+
+      document.addEventListener('mousemove', onMouseMove);
+      document.addEventListener('mouseup', onMouseUp);
+    },
+    [colorSampleMode, onColorSampleComplete],
+  );
+
   // ── Coordinate-convert each field for rendering ────────────────────────────
   const renderedFields = fields.map((f) => {
     const bindingForField = mappings?.[f.name];
@@ -210,19 +299,34 @@ export default function PdfPageCanvas({
         userSelect: 'none',
       }}
     >
-      <canvas ref={canvasRef} style={{ display: 'block' }} />
+      <canvas ref={canvasRef} style={{ display: 'block', position: 'relative', zIndex: 0 }} />
 
       {/* Interaction overlay */}
       <div
         style={{
           position: 'absolute',
           inset: 0,
-          cursor: activeTool ? 'crosshair' : 'default',
+          zIndex: 1,
+          cursor: colorSampleMode ? 'crosshair' : (activeTool ? 'crosshair' : 'default'),
         }}
         onMouseDown={handleOverlayMouseDown}
       >
         {renderedFields}
       </div>
+
+      {/* Blocks field hit-testing while sampling background color from the page */}
+      {colorSampleMode && (
+        <div
+          role="presentation"
+          style={{
+            position: 'absolute',
+            inset: 0,
+            zIndex: 40,
+            cursor: 'crosshair',
+          }}
+          onMouseDown={handleColorSampleMouseDown}
+        />
+      )}
 
       {/* Page number badge */}
       <div
@@ -230,6 +334,7 @@ export default function PdfPageCanvas({
           position: 'absolute',
           bottom: 4,
           right: 6,
+          zIndex: 50,
           fontSize: 10,
           color: isDark ? '#64748b' : '#94a3b8',
           pointerEvents: 'none',
@@ -256,9 +361,13 @@ PdfPageCanvas.propTypes = {
   onFieldMove:   PropTypes.func.isRequired,
   onFieldResize: PropTypes.func.isRequired,
   onFieldSelect: PropTypes.func.isRequired,
-  mappings:      PropTypes.object,
+  mappings:               PropTypes.object,
+  colorSampleMode:        PropTypes.bool,
+  onColorSampleComplete:  PropTypes.func,
 };
 
 PdfPageCanvas.defaultProps = {
-  mappings: {},
+  mappings:              {},
+  colorSampleMode:         false,
+  onColorSampleComplete:  undefined,
 };

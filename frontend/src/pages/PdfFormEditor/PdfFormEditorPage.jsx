@@ -231,6 +231,16 @@ export default function PdfFormEditorPage() {
   // Active tool (field type to place, or null)
   const [activeTool, setActiveTool] = useState(null);
 
+  /** True while user drags a region on the PDF to set background color from averaged pixels */
+  const [bgColorSampling, setBgColorSampling] = useState(false);
+
+  // End sampling if the user picks a field type from the toolbar (placement mode)
+  useEffect(() => {
+    if (bgColorSampling && activeTool != null) {
+      setBgColorSampling(false);
+    }
+  }, [activeTool, bgColorSampling]);
+
   // Split modal
   const [splitTarget, setSplitTarget] = useState(null);
 
@@ -549,6 +559,11 @@ export default function PdfFormEditorPage() {
     });
   }, []);
 
+  const handleBeginBgColorSample = useCallback(() => {
+    setActiveTool(null);
+    setBgColorSampling(true);
+  }, []);
+
   const handleFieldChange = useCallback((key, value) => {
     // Mappings are keyed by AcroForm field name — keep bindings when the user renames.
     if (
@@ -591,6 +606,11 @@ export default function PdfFormEditorPage() {
     });
   }, [selectedIds, fields]);
 
+  const handleColorSampleComplete = useCallback((rgb01) => {
+    setBgColorSampling(false);
+    handleFieldChange('bg_color', rgb01);
+  }, [handleFieldChange]);
+
   const handleDelete = useCallback(() => {
     if (MAPPING_ENABLED) {
       const namesToDrop = fields
@@ -614,6 +634,8 @@ export default function PdfFormEditorPage() {
     setActiveTool,
     setFields,
     onDeleteSelected: handleDelete,
+    bgColorSampling,
+    setBgColorSampling,
   });
 
   // ── Merge ──────────────────────────────────────────────────────────────────
@@ -809,7 +831,44 @@ export default function PdfFormEditorPage() {
         </button>
       </div>
 
-      {/* Toolbar */}
+      {bgColorSampling && (
+        <div
+          style={{
+            flexShrink: 0,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            padding: '8px 20px',
+            fontSize: 12,
+            background: isDark ? '#134e4a' : '#ccfbf1',
+            borderBottom: `1px solid ${isDark ? '#0f766e' : '#99f6e4'}`,
+            color: isDark ? '#99f6e4' : '#115e59',
+          }}
+        >
+          <span>
+            Drag a rectangle on the PDF to average the color in that region and apply it as the field background. Press Esc to cancel.
+          </span>
+          <button
+            type="button"
+            onClick={() => setBgColorSampling(false)}
+            style={{
+              flexShrink: 0,
+              fontSize: 12,
+              fontWeight: 600,
+              padding: '4px 10px',
+              borderRadius: 6,
+              border: `1px solid ${isDark ? '#0d9488' : '#0d9488'}`,
+              background: isDark ? '#115e59' : '#fff',
+              color: isDark ? '#ecfdf5' : '#0f766e',
+              cursor: 'pointer',
+            }}
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+
       <FieldTypeToolbar
         activeTool={activeTool}
         setActiveTool={setActiveTool}
@@ -992,6 +1051,8 @@ export default function PdfFormEditorPage() {
               onFieldSelect={handleFieldSelect}
               isDark={isDark}
               mappings={MAPPING_ENABLED ? mappings : {}}
+              colorSampleMode={bgColorSampling}
+              onColorSampleComplete={handleColorSampleComplete}
             />
           ))}
         </div>
@@ -1002,6 +1063,7 @@ export default function PdfFormEditorPage() {
             selectedFields={fields.filter((f) => selectedIds.has(f.id))}
             onFieldChange={handleFieldChange}
             onDelete={handleDelete}
+            onRequestBgColorSample={handleBeginBgColorSample}
             isDark={isDark}
             mappingEnabled={MAPPING_ENABLED}
             binding={singleSelected ? (mappings[singleSelected.name] || null) : null}

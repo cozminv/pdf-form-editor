@@ -112,6 +112,8 @@ function isEditableEventTarget(target) {
  * @param {function} params.setActiveTool
  * @param {function} params.setFields
  * @param {function} params.onDeleteSelected
+ * @param {boolean} [params.bgColorSampling] — when true, Escape only exits sampling (does not clear selection)
+ * @param {function} [params.setBgColorSampling]
  */
 export function usePdfFormEditorKeyboard({
   selectedIds,
@@ -119,10 +121,17 @@ export function usePdfFormEditorKeyboard({
   setActiveTool,
   setFields,
   onDeleteSelected,
+  bgColorSampling = false,
+  setBgColorSampling,
 }) {
   useEffect(() => {
     function onKey(e) {
       if (e.key === 'Escape') {
+        if (bgColorSampling && typeof setBgColorSampling === 'function') {
+          setBgColorSampling(false);
+          e.preventDefault();
+          return;
+        }
         setActiveTool(null);
         setSelectedIds(new Set());
       }
@@ -182,5 +191,5 @@ export function usePdfFormEditorKeyboard({
 
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [selectedIds, setSelectedIds, setActiveTool, setFields, onDeleteSelected]);
+  }, [selectedIds, setSelectedIds, setActiveTool, setFields, onDeleteSelected, bgColorSampling, setBgColorSampling]);
 }

@@ -167,10 +167,11 @@ export function MixedBooleanPickers({ onPick, isDark, disabled }) {
   );
 }
 
-export function ColorInput({ value, onChange, isDark, disabled }) {
+export function ColorInput({ value, onChange, isDark, disabled, onRequestSampleFromDocument }) {
   const hex = value ? rgb01ToHex(value) : '#000000';
+  const sampleBtnColor = isDark ? '#93c5fd' : '#2563eb';
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
       <input
         type="color"
         value={hex}
@@ -187,6 +188,27 @@ export function ColorInput({ value, onChange, isDark, disabled }) {
           opacity: disabled ? 0.7 : 1,
         }}
       />
+      {typeof onRequestSampleFromDocument === 'function' && (
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => onRequestSampleFromDocument()}
+          title="Drag a rectangle on the PDF to use the average color in that region as the background"
+          style={{
+            fontSize: 10,
+            fontWeight: 600,
+            color: sampleBtnColor,
+            background: 'none',
+            border: `1px dashed ${isDark ? '#475569' : '#cbd5e1'}`,
+            borderRadius: 4,
+            padding: '3px 8px',
+            cursor: disabled ? 'not-allowed' : 'pointer',
+            opacity: disabled ? 0.7 : 1,
+          }}
+        >
+          Sample from PDF
+        </button>
+      )}
       <button
         type="button"
         disabled={disabled}

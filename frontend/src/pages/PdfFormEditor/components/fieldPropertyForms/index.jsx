@@ -26,6 +26,7 @@ export function FieldTypeForm({
   mixedKeys,
   hideNameField,
   bulkMultiSelect,
+  onRequestBgColorSample,
 }) {
   const Form = FIELD_TYPE_FORMS[field.widget_type] ?? TextFieldForm;
   return (
@@ -36,6 +37,7 @@ export function FieldTypeForm({
       mixedKeys={mixedKeys}
       hideNameField={hideNameField}
       bulkMultiSelect={bulkMultiSelect}
+      onRequestBgColorSample={onRequestBgColorSample}
     />
   );
 }

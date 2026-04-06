@@ -34,6 +34,7 @@ export default function RadioFieldForm({
   mixedKeys,
   hideNameField,
   bulkMultiSelect,
+  onRequestBgColorSample,
 }) {
   const mk = mixedKeys ?? new Set();
   const bm = !!bulkMultiSelect;
@@ -69,7 +70,13 @@ export default function RadioFieldForm({
           )}
         </Row>
         <Row label={mk.has('bg_color') ? 'Background (mixed)' : 'Background'} isDark={isDark} muted={propDisabled(bm, 'bg_color')}>
-          <ColorInput value={mk.has('bg_color') ? null : field.bg_color} onChange={(v) => onChange('bg_color', v)} isDark={isDark} disabled={propDisabled(bm, 'bg_color')} />
+          <ColorInput
+            value={mk.has('bg_color') ? null : field.bg_color}
+            onChange={(v) => onChange('bg_color', v)}
+            isDark={isDark}
+            disabled={propDisabled(bm, 'bg_color')}
+            onRequestSampleFromDocument={!propDisabled(bm, 'bg_color') ? onRequestBgColorSample : undefined}
+          />
         </Row>
       </FieldGroup>
       <FieldGroup isDark={isDark} dividerTop>
