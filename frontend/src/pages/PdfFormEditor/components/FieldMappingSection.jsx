@@ -23,7 +23,7 @@
  * isDark         {boolean}
  */
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import PropTypes from 'prop-types';
 
 // ---------------------------------------------------------------------------
@@ -67,6 +67,41 @@ function getSourceKind(binding) {
     return c.source_kind;
   }
   return 'expression';
+}
+
+/** Text for editor: empty when null or {} so downloaded JSON omits args unless needed. */
+function providerArgsToDraftText(providerArgs) {
+  if (providerArgs == null) return '';
+  if (
+    typeof providerArgs === 'object'
+    && !Array.isArray(providerArgs)
+    && Object.keys(providerArgs).length === 0
+  ) {
+    return '';
+  }
+  try {
+    return JSON.stringify(providerArgs, null, 2);
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * @returns {{ ok: true, value: object | null } | { ok: false, error: string }}
+ */
+function parseProviderArgsDraft(text) {
+  const t = text.trim();
+  if (t === '') return { ok: true, value: null };
+  let parsed;
+  try {
+    parsed = JSON.parse(t);
+  } catch {
+    return { ok: false, error: 'Invalid JSON' };
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { ok: false, error: 'Must be a JSON object, e.g. {"index": 0}' };
+  }
+  return { ok: true, value: Object.keys(parsed).length === 0 ? null : parsed };
 }
 
 // ---------------------------------------------------------------------------
@@ -182,12 +217,44 @@ function TransformStepRow({ step, idx, isDark, onChange, onRemove }) {
 // FieldMappingSection
 // ---------------------------------------------------------------------------
 
+function textareaStyle(isDark) {
+  return {
+    ...fieldStyle(isDark),
+    minHeight: 72,
+    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+    fontSize: 10,
+    lineHeight: 1.35,
+    resize: 'vertical',
+  };
+}
+
 export default function FieldMappingSection({ fieldName, binding, onBindingChange, registry, isDark }) {
   const current = binding || EMPTY_BINDING;
   const sourceType = getSourceKind(current);
 
+  const [providerArgsDraft, setProviderArgsDraft] = useState(() =>
+    providerArgsToDraftText(current.provider_args),
+  );
+  const [providerArgsError, setProviderArgsError] = useState('');
+
+  const providerArgsSyncKey = JSON.stringify(current.provider_args ?? null);
+  useEffect(() => {
+    setProviderArgsDraft(providerArgsToDraftText(current.provider_args));
+    setProviderArgsError('');
+  }, [fieldName, providerArgsSyncKey]);
+
   function set(patch) {
     onBindingChange({ ...current, ...patch });
+  }
+
+  function commitProviderArgsFromDraft() {
+    const result = parseProviderArgsDraft(providerArgsDraft);
+    if (!result.ok) {
+      setProviderArgsError(result.error);
+      return;
+    }
+    setProviderArgsError('');
+    set({ provider_args: result.value });
   }
 
   function handleSourceTypeChange(e) {
@@ -314,6 +381,46 @@ export default function FieldMappingSection({ fieldName, binding, onBindingChang
               placeholder="e.g. admission.patient_full_name"
               style={fieldStyle(isDark)}
             />
+          )}
+        </div>
+      )}
+
+      {/* Provider arguments (backend: optional dict passed to the provider) */}
+      {sourceType === 'provider' && (
+        <div style={rowStyle()}>
+          <label style={labelStyle(isDark)}>Provider arguments (JSON object)</label>
+          <textarea
+            value={providerArgsDraft}
+            onChange={(e) => {
+              setProviderArgsDraft(e.target.value);
+              setProviderArgsError('');
+            }}
+            onBlur={commitProviderArgsFromDraft}
+            placeholder={
+              '{"index": 0, "field": "display_name"} or {"max_lines": 4} — optional'
+            }
+            spellCheck={false}
+            style={{
+              ...textareaStyle(isDark),
+              borderColor: providerArgsError
+                ? (isDark ? '#f87171' : '#dc2626')
+                : undefined,
+            }}
+            aria-invalid={Boolean(providerArgsError)}
+          />
+          {providerArgsError ? (
+            <span
+              style={{
+                fontSize: 10,
+                color: isDark ? '#fca5a5' : '#b91c1c',
+              }}
+            >
+              {providerArgsError}
+            </span>
+          ) : (
+            <span style={{ fontSize: 9, color: isDark ? '#64748b' : '#94a3b8' }}>
+              Required for some providers (e.g. admission.medication_field). Leave empty if none.
+            </span>
           )}
         </div>
       )}
