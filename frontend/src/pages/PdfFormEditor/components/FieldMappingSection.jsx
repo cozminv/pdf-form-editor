@@ -16,7 +16,8 @@
  * -----
  * fieldName      {string}         Name of the AcroForm field being configured.
  * binding        {object}         Current binding for this field:
- *                                   { expression, provider, provider_args, transforms, fallback }
+ *                                   { expression, provider, provider_args, transforms, fallback,
+ *                                     source_kind? } — source_kind is editor-only (not in mapping JSON)
  * onBindingChange (binding) => void
  * registry       {{ expressions: [{path,label,type}], providers: string[] } | null}
  * isDark         {boolean}
@@ -50,6 +51,23 @@ const EMPTY_BINDING = {
   transforms: [],
   fallback: '',
 };
+
+/**
+ * UI-only mode: inferred from non-empty provider/expression, else `source_kind`,
+ * else expression. (Empty `provider` is falsy — we cannot infer "provider mode"
+ * without this, or the Source type <select> snaps back to Expression.)
+ */
+function getSourceKind(binding) {
+  const c = binding || {};
+  const prov = typeof c.provider === 'string' && c.provider.trim() !== '';
+  const expr = typeof c.expression === 'string' && c.expression.trim() !== '';
+  if (prov) return 'provider';
+  if (expr) return 'expression';
+  if (c.source_kind === 'provider' || c.source_kind === 'expression') {
+    return c.source_kind;
+  }
+  return 'expression';
+}
 
 // ---------------------------------------------------------------------------
 // Inline style helpers — must match the editor's existing inline-style theme
@@ -166,7 +184,7 @@ function TransformStepRow({ step, idx, isDark, onChange, onRemove }) {
 
 export default function FieldMappingSection({ fieldName, binding, onBindingChange, registry, isDark }) {
   const current = binding || EMPTY_BINDING;
-  const sourceType = current.provider ? 'provider' : 'expression';
+  const sourceType = getSourceKind(current);
 
   function set(patch) {
     onBindingChange({ ...current, ...patch });
@@ -174,9 +192,19 @@ export default function FieldMappingSection({ fieldName, binding, onBindingChang
 
   function handleSourceTypeChange(e) {
     if (e.target.value === 'provider') {
-      set({ expression: '', provider: current.provider || '' });
+      set({
+        expression: '',
+        provider: current.provider || '',
+        provider_args: null,
+        source_kind: 'provider',
+      });
     } else {
-      set({ provider: '', provider_args: null, expression: current.expression || '' });
+      set({
+        provider: '',
+        provider_args: null,
+        expression: current.expression || '',
+        source_kind: 'expression',
+      });
     }
   }
 
@@ -233,7 +261,9 @@ export default function FieldMappingSection({ fieldName, binding, onBindingChang
           {registry?.expressions?.length > 0 ? (
             <select
               value={current.expression || ''}
-              onChange={(e) => set({ expression: e.target.value })}
+              onChange={(e) =>
+                set({ expression: e.target.value, source_kind: 'expression' })
+              }
               style={fieldStyle(isDark)}
             >
               <option value="">— select field —</option>
@@ -247,7 +277,9 @@ export default function FieldMappingSection({ fieldName, binding, onBindingChang
             <input
               type="text"
               value={current.expression || ''}
-              onChange={(e) => set({ expression: e.target.value })}
+              onChange={(e) =>
+                set({ expression: e.target.value, source_kind: 'expression' })
+              }
               placeholder="e.g. patient.last_name"
               style={fieldStyle(isDark)}
             />
@@ -262,7 +294,9 @@ export default function FieldMappingSection({ fieldName, binding, onBindingChang
           {registry?.providers?.length > 0 ? (
             <select
               value={current.provider || ''}
-              onChange={(e) => set({ provider: e.target.value })}
+              onChange={(e) =>
+                set({ provider: e.target.value, source_kind: 'provider' })
+              }
               style={fieldStyle(isDark)}
             >
               <option value="">— select provider —</option>
@@ -274,7 +308,9 @@ export default function FieldMappingSection({ fieldName, binding, onBindingChang
             <input
               type="text"
               value={current.provider || ''}
-              onChange={(e) => set({ provider: e.target.value })}
+              onChange={(e) =>
+                set({ provider: e.target.value, source_kind: 'provider' })
+              }
               placeholder="e.g. admission.patient_full_name"
               style={fieldStyle(isDark)}
             />

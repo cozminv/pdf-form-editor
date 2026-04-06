@@ -264,8 +264,10 @@ export default function PdfFormEditorPage() {
     function handleMessage(event) {
       const msg = event.data;
       if (!msg || msg.channel !== POSTMESSAGE_CHANNEL) return;
-      if (msg.type === 'INIT_MAPPING' && msg.registry != null) {
-        setRegistry(msg.registry);
+      if (msg.type === 'INIT_MAPPING') {
+        setRegistry(
+          msg.registry ?? { expressions: [], providers: [] },
+        );
         if (msg.mapping) {
           setMappings(msg.mapping.fields || {});
         }

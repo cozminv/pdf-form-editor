@@ -7,8 +7,9 @@
 
 /**
  * Build a JSON-serializable binding where `expression` and `provider` are mutually
- * exclusive (aligned with backend FieldBinding). Omits `provider` / `provider_args`
- * for dot-path bindings and omits `expression` for provider bindings. Omits `fallback`
+ * exclusive (aligned with backend FieldBinding). UI-only keys such as `source_kind`
+ * are never written. Omits `provider` / `provider_args` for dot-path bindings and
+ * omits `expression` for provider bindings. Omits `fallback`
  * when it is empty or whitespace (backend default is ""). Omits `transforms` when
  * empty (backend default is []).
  *
