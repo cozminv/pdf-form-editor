@@ -635,13 +635,14 @@ export default function PdfFormEditorPage() {
           const provider = base.provider ?? '';
           const provider_args = base.provider_args ?? null;
           const fallback = base.fallback ?? '';
+          const priorTransforms = Array.isArray(base.transforms) ? base.transforms : [];
           for (let i = 0; i < count; i += 1) {
             next[`${name}_${i}`] = {
               expression,
               provider,
               provider_args,
               fallback,
-              transforms: [{ name: 'char_at', arg: i }],
+              transforms: [...priorTransforms, { name: 'char_at', arg: i }],
             };
           }
         }
