@@ -683,8 +683,7 @@ export default function PdfFormEditorPage() {
     try {
       const exportFields = fields.map(({ id, ...rest }) => rest);
       const blob = await pdfFormEditorApi.generatePdf(pdfFile, exportFields);
-      const name = pdfFile.name.replace(/\.pdf$/i, '.with-fields.pdf');
-      triggerBlobDownload(blob, name);
+      triggerBlobDownload(blob, pdfFile.name);
     } catch (err) {
       setError(err?.response?.data?.detail ?? err.message ?? 'Failed to generate PDF.');
     } finally {

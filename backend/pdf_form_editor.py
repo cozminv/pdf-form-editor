@@ -911,7 +911,7 @@ async def generate_pdf(
             detail="Failed to generate PDF with form fields.",
         )
 
-    filename = (file.filename or "document").rsplit(".", 1)[0] + ".with-fields.pdf"
+    filename = (file.filename or "document").rsplit(".", 1)[0] + ".pdf"
     logger.info(
         "[PDF_FORM_EDITOR] generate: %d fields embedded",
         len(field_objects),
