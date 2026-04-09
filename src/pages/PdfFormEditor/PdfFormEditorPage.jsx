@@ -14,7 +14,9 @@
  *
  * Field mapping (optional feature):
  *  Enabled only when VITE_ENABLE_FIELD_MAPPING=true (default: false).
- *  When enabled the parent iframe can push registry data via postMessage:
+ *  When enabled:
+ *  - Embedded in the host SPA: pass `hostIntegration` props (registry, optional PDF + mapping).
+ *  - Standalone page inside an iframe: parent can push registry via postMessage:
  *    parent → iframe:  { channel: 'pdf-form-editor', type: 'INIT_MAPPING', registry: {...} }
  *    iframe → parent:  { channel: 'pdf-form-editor', type: 'EDITOR_READY' }
  */
@@ -25,7 +27,9 @@ import React, {
   useRef,
   useEffect,
 } from 'react';
+import PropTypes from 'prop-types';
 import * as pdfjsLib from 'pdfjs-dist';
+import { configurePdfjsWorker } from '../../utils/configurePdfjsWorker';
 import { analyzePdf, generatePdf } from '../../services/pdfFormService';
 import { useTheme } from '../../hooks/useTheme';
 import { usePdfFormEditorKeyboard } from '../../hooks/usePdfFormEditorKeyboard';
@@ -39,8 +43,6 @@ import {
   buildProviderArgsPlaceholdersByName,
   stringifyMappingDownloadPayload,
 } from './utils/mappingDownloadSerialization';
-
-pdfjsLib.GlobalWorkerOptions.workerSrc = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${pdfjsLib.version}/build/pdf.worker.min.mjs`;
 
 // ── Utilities ─────────────────────────────────────────────────────────────────
 
@@ -210,7 +212,11 @@ const POSTMESSAGE_CHANNEL = 'pdf-form-editor';
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
-export default function PdfFormEditorPage() {
+export default function PdfFormEditorPage({ hostIntegration, workerSrc } = {}) {
+  useEffect(() => {
+    configurePdfjsWorker(workerSrc);
+  }, [workerSrc]);
+
   const { isDark } = useTheme();
 
   // Raw file + pdfjs document
@@ -272,10 +278,30 @@ export default function PdfFormEditorPage() {
   const [uploadInputsKey, setUploadInputsKey] = useState(0);
   const [pendingEmbeddedInit, setPendingEmbeddedInit] = useState(null);
 
-  // ── postMessage bridge (mapping feature) ──────────────────────────────────
+  // ── Host SPA integration (same React tree; replaces postMessage for init) ─
 
   useEffect(() => {
-    if (!MAPPING_ENABLED) return;
+    if (hostIntegration === undefined) return;
+
+    setRegistry(hostIntegration.registry ?? { expressions: [], providers: [] });
+    setMappings(hostIntegration.mapping?.fields ?? {});
+
+    if (hostIntegration.pdfBytes && hostIntegration.pdfFileName) {
+      setPendingEmbeddedInit({
+        pdfBytes: hostIntegration.pdfBytes,
+        pdfFileName: hostIntegration.pdfFileName,
+        mapping: hostIntegration.mapping ?? null,
+        mappingFileName: hostIntegration.mappingFileName || '',
+      });
+    } else {
+      setPendingEmbeddedInit(null);
+    }
+  }, [hostIntegration]);
+
+  // ── postMessage bridge (standalone app embedded in a foreign iframe) ────
+
+  useEffect(() => {
+    if (hostIntegration !== undefined || !MAPPING_ENABLED) return;
 
     function handleMessage(event) {
       const msg = event.data;
@@ -300,7 +326,6 @@ export default function PdfFormEditorPage() {
 
     window.addEventListener('message', handleMessage);
 
-    // Signal after the listener is registered so INIT_MAPPING cannot be missed.
     if (embedded.current) {
       window.parent.postMessage(
         { channel: POSTMESSAGE_CHANNEL, type: 'EDITOR_READY' },
@@ -309,7 +334,7 @@ export default function PdfFormEditorPage() {
     }
 
     return () => window.removeEventListener('message', handleMessage);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [hostIntegration]);
 
   const handleBindingChange = useCallback((fieldName, binding) => {
     setMappings((prev) => ({ ...prev, [fieldName]: binding }));
@@ -435,7 +460,7 @@ export default function PdfFormEditorPage() {
   }, [tryLoadWithMappingPair]);
 
   useEffect(() => {
-    if (!pendingEmbeddedInit || pdfFile) return;
+    if (!pendingEmbeddedInit) return;
 
     const preloadPdfFile = new File(
       [pendingEmbeddedInit.pdfBytes],
@@ -451,7 +476,7 @@ export default function PdfFormEditorPage() {
     pendingMappingFileNameRef.current = pendingEmbeddedInit.mappingFileName || '';
     loadPdf(preloadPdfFile, pendingEmbeddedInit.mapping);
     setPendingEmbeddedInit(null);
-  }, [loadPdf, pdfFile, pendingEmbeddedInit]);
+  }, [loadPdf, pendingEmbeddedInit]);
 
   // ── Drag-and-drop on upload zone ───────────────────────────────────────────
 
@@ -1094,3 +1119,14 @@ export default function PdfFormEditorPage() {
     </div>
   );
 }
+
+PdfFormEditorPage.propTypes = {
+  hostIntegration: PropTypes.shape({
+    registry: PropTypes.object,
+    mapping: PropTypes.object,
+    pdfBytes: PropTypes.instanceOf(ArrayBuffer),
+    pdfFileName: PropTypes.string,
+    mappingFileName: PropTypes.string,
+  }),
+  workerSrc: PropTypes.string,
+};
