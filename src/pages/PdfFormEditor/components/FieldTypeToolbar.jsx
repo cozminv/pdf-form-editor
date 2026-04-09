@@ -16,7 +16,6 @@ const FIELD_TYPES = [
   { id: 'checkbox',  label: 'Checkbox' },
   { id: 'dropdown',  label: 'Dropdown' },
   { id: 'radio',     label: 'Radio' },
-  { id: 'image',     label: 'Image' },
   { id: 'signature', label: 'Signature' },
 ];
 
@@ -82,8 +81,8 @@ export default function FieldTypeToolbar({
   onMerge,
   onSplit,
   onDelete,
-  mappingEnabled,
-  onDownloadMapping,
+  mappingEnabled = false,
+  onDownloadMapping = () => {},
 }) {
   const selectedFields = fields.filter((f) => selectedIds.has(f.id));
   const allText = selectedFields.length >= 2 && selectedFields.every((f) => f.widget_type === 'text');
@@ -252,9 +251,4 @@ FieldTypeToolbar.propTypes = {
   onDelete:      PropTypes.func.isRequired,
   mappingEnabled: PropTypes.bool,
   onDownloadMapping: PropTypes.func,
-};
-
-FieldTypeToolbar.defaultProps = {
-  mappingEnabled: false,
-  onDownloadMapping: () => {},
 };

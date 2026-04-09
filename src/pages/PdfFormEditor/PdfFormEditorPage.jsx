@@ -26,7 +26,7 @@ import React, {
   useEffect,
 } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
-import pdfFormEditorApi from '../../services/pdfFormEditorApi';
+import { analyzePdf, generatePdf } from '../../services/pdfFormService';
 import { useTheme } from '../../hooks/useTheme';
 import { usePdfFormEditorKeyboard } from '../../hooks/usePdfFormEditorKeyboard';
 import FieldTypeToolbar from './components/FieldTypeToolbar';
@@ -328,16 +328,20 @@ export default function PdfFormEditorPage() {
     setMappings({});
 
     try {
-      // Read bytes for pdfjs rendering
+      // Read bytes for pdfjs rendering + pdf-lib analysis.
+      // pdf.js transfers the underlying ArrayBuffer to the worker, which
+      // detaches it on this thread — the same Uint8Array must not be reused
+      // for PDFDocument.load (pdf-lib) or it sees empty data ("No PDF header").
       const arrayBuffer = await file.arrayBuffer();
-      const bytes = new Uint8Array(arrayBuffer);
-      setPdfBytes(bytes);
+      const bytesForPdfjs = new Uint8Array(arrayBuffer);
+      const bytesForLib = bytesForPdfjs.slice();
+      setPdfBytes(bytesForLib);
 
-      const doc = await pdfjsLib.getDocument({ data: bytes }).promise;
+      const doc = await pdfjsLib.getDocument({ data: bytesForPdfjs }).promise;
       setPdfDoc(doc);
 
-      // Fetch page dims + existing fields from backend
-      const result = await pdfFormEditorApi.analyzePdf(file);
+      // Analyze page dims + existing fields in-browser (no backend required)
+      const result = await analyzePdf(bytesForLib);
       setPages(result.pages);
       setFields(result.fields.map((f) => ({ ...f, id: uid() })));
       setDocumentStyle(result.document_style || {});
@@ -774,14 +778,15 @@ export default function PdfFormEditorPage() {
     setError('');
     try {
       const exportFields = fields.map(({ id, ...rest }) => rest);
-      const blob = await pdfFormEditorApi.generatePdf(pdfFile, exportFields);
+      const outputBytes = await generatePdf(pdfBytes, exportFields);
+      const blob = new Blob([outputBytes], { type: 'application/pdf' });
       triggerBlobDownload(blob, pdfFile.name);
     } catch (err) {
       setError(err?.response?.data?.detail ?? err.message ?? 'Failed to generate PDF.');
     } finally {
       setGenerating(false);
     }
-  }, [pdfFile, fields]);
+  }, [pdfFile, pdfBytes, fields]);
 
   // ── Deselect on canvas background click ───────────────────────────────────
 

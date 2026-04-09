@@ -82,7 +82,7 @@ export default function FieldBox({
   screenW,
   screenH,
   isSelected,
-  hasDataMapping,
+  hasDataMapping = false,
   onSelect,
   onMove,
   onResize,
@@ -241,8 +241,4 @@ FieldBox.propTypes = {
   onSelect:       PropTypes.func.isRequired,  // (id, shiftKey) => void
   onMove:         PropTypes.func.isRequired,  // (id, newScreenX, newScreenY) => void
   onResize:       PropTypes.func.isRequired,  // (id, newSX, newSY, newSW, newSH) => void
-};
-
-FieldBox.defaultProps = {
-  hasDataMapping: false,
 };

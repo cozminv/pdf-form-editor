@@ -47,10 +47,10 @@ export default function FieldPropertiesPanel({
   onDelete,
   onRequestBgColorSample,
   isDark,
-  mappingEnabled,
-  binding,
-  onBindingChange,
-  registry,
+  mappingEnabled = false,
+  binding = null,
+  onBindingChange = () => {},
+  registry = null,
 }) {
   const [mappingOpen, setMappingOpen] = useState(!!mappingEnabled);
   const [panelWidth, setPanelWidth] = useState(readStoredPanelWidth);
@@ -296,12 +296,4 @@ FieldPropertiesPanel.propTypes = {
       ]),
     ),
   }),
-};
-
-FieldPropertiesPanel.defaultProps = {
-  mappingEnabled:  false,
-  binding:         null,
-  onBindingChange: () => {},
-  registry:        null,
-  onRequestBgColorSample: undefined,
 };

@@ -247,7 +247,13 @@ function textareaStyle(isDark) {
   };
 }
 
-export default function FieldMappingSection({ fieldName, binding, onBindingChange, registry, isDark }) {
+export default function FieldMappingSection({
+  fieldName,
+  binding = null,
+  onBindingChange,
+  registry = null,
+  isDark,
+}) {
   const current = binding || EMPTY_BINDING;
   const sourceType = getSourceKind(current);
 
@@ -523,9 +529,4 @@ FieldMappingSection.propTypes = {
     ),
   }),
   isDark:          PropTypes.bool.isRequired,
-};
-
-FieldMappingSection.defaultProps = {
-  binding:  null,
-  registry: null,
 };

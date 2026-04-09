@@ -89,8 +89,8 @@ export default function PdfPageCanvas({
   onFieldMove,
   onFieldResize,
   onFieldSelect,
-  mappings,
-  colorSampleMode,
+  mappings = {},
+  colorSampleMode = false,
   onColorSampleComplete,
 }) {
   const canvasRef = useRef(null);
@@ -311,7 +311,8 @@ export default function PdfPageCanvas({
         }}
         onMouseDown={handleOverlayMouseDown}
       >
-        {renderedFields}
+        {/* Radio rows return nested arrays; flatten so every FieldBox is a direct child */}
+        {renderedFields.flat()}
       </div>
 
       {/* Blocks field hit-testing while sampling background color from the page */}
@@ -364,10 +365,4 @@ PdfPageCanvas.propTypes = {
   mappings:               PropTypes.object,
   colorSampleMode:        PropTypes.bool,
   onColorSampleComplete:  PropTypes.func,
-};
-
-PdfPageCanvas.defaultProps = {
-  mappings:              {},
-  colorSampleMode:         false,
-  onColorSampleComplete:  undefined,
 };

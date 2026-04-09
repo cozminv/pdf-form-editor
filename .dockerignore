@@ -1,4 +1,4 @@
-# Build context for docker-compose (context: ./pdf-form-editor/frontend)
+# Build context for docker-compose (context: ./pdf-form-editor)
 # Root .dockerignore does not apply — this file must live here.
 
 # Dependencies (reinstalled via npm install in the image)

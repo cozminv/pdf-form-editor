@@ -4,7 +4,6 @@
 
 import { BULK_EDITABLE_KEYS as checkbox } from './CheckboxFieldForm';
 import { BULK_EDITABLE_KEYS as dropdown } from './DropdownFieldForm';
-import { BULK_EDITABLE_KEYS as image } from './ImageFieldForm';
 import { BULK_EDITABLE_KEYS as radio } from './RadioFieldForm';
 import { BULK_EDITABLE_KEYS as signature } from './SignatureFieldForm';
 import { BULK_EDITABLE_KEYS as text } from './TextFieldForm';
@@ -15,6 +14,5 @@ export const BULK_EDITABLE_PROPERTIES = {
   checkbox,
   dropdown,
   radio,
-  image,
   signature,
 };

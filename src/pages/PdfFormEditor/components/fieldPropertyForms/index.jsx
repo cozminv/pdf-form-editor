@@ -5,7 +5,6 @@
 import React from 'react';
 import CheckboxFieldForm from './CheckboxFieldForm';
 import DropdownFieldForm from './DropdownFieldForm';
-import ImageFieldForm from './ImageFieldForm';
 import RadioFieldForm from './RadioFieldForm';
 import SignatureFieldForm from './SignatureFieldForm';
 import TextFieldForm from './TextFieldForm';
@@ -15,7 +14,6 @@ export const FIELD_TYPE_FORMS = {
   checkbox:  CheckboxFieldForm,
   dropdown:  DropdownFieldForm,
   radio:     RadioFieldForm,
-  image:     ImageFieldForm,
   signature: SignatureFieldForm,
 };
 
@@ -45,7 +43,6 @@ export function FieldTypeForm({
 export {
   CheckboxFieldForm,
   DropdownFieldForm,
-  ImageFieldForm,
   RadioFieldForm,
   SignatureFieldForm,
   TextFieldForm,
