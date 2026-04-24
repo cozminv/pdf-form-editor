@@ -1,6 +1,6 @@
 # PDF Form Editor
 
-In-browser PDF AcroForm field editor (pdf-lib + pdf.js). Used inside the main VOT app at `/pdf-form-editor` via a Vite path alias, and can also be built as a **standalone static site**.
+In-browser PDF AcroForm field editor (pdf-lib + pdf.js). Used inside the main Medarobs app at `/pdf-form-editor` via a Vite path alias, and can also be built as a **standalone static site**.
 
 ## Package layout (future npm)
 
