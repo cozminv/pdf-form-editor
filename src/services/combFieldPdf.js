@@ -12,7 +12,7 @@
  * font size is 0).
  */
 
-import { PDFName, PDFNumber } from 'pdf-lib';
+import { PDFName, PDFNumber, TextAlignment } from 'pdf-lib';
 import {
   DEFAULT_TEXT_FIELD_FONT_SIZE_PT,
   TEXT_FIELD_LINE_LEADING_RATIO,
@@ -79,6 +79,7 @@ export function finalizeCombTextField(field, spec, geo, font, form) {
     field.enableCombing();
   }
   field.disableScrolling();
+  field.setAlignment(TextAlignment.Left);
   field.setFontSize(fontSize);
   syncMaxLenToWidgets(field, maxLen);
 

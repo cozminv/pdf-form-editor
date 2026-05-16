@@ -845,7 +845,7 @@ export async function generatePdf(arrayBuffer, fieldSpecs) {
         const field = form.createTextField(name);
         const isComb = isCombTextFieldSpec(spec);
         // Flags and geometry that don't require /DA can be set before addToPage.
-        if (spec.alignment != null) field.setAlignment(spec.alignment);
+        if (spec.alignment != null && !isComb) field.setAlignment(spec.alignment);
         if (spec.multiline)         field.enableMultiline();
         // MaxLen must exist before enableCombing (PDF + pdf-lib requirement).
         if (spec.max_length > 0)    field.setMaxLength(spec.max_length);
