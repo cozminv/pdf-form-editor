@@ -41,6 +41,7 @@ import SplitFieldModal from './components/SplitFieldModal';
 import KeyboardShortcutsFloating from './components/KeyboardShortcutsFloating';
 import {
   buildProviderArgsPlaceholdersByName,
+  normalizeMappingsForEditor,
   stringifyMappingDownloadPayload,
 } from './utils/mappingDownloadSerialization';
 
@@ -107,7 +108,7 @@ function parseMappingJsonFile(text) {
   if (fields == null || typeof fields !== 'object' || Array.isArray(fields)) {
     return { ok: false, error: 'Mapping file must include a "fields" object (same format as Download mapping).' };
   }
-  return { ok: true, data: { version: data.version ?? 1, fields } };
+  return { ok: true, data: { version: data.version ?? 1, fields: normalizeMappingsForEditor(fields) } };
 }
 
 function isPdfFile(file) {
@@ -284,7 +285,7 @@ export default function PdfFormEditorPage({ hostIntegration, workerSrc } = {}) {
     if (hostIntegration === undefined) return;
 
     setRegistry(hostIntegration.registry ?? { expressions: [], providers: [] });
-    setMappings(hostIntegration.mapping?.fields ?? {});
+    setMappings(normalizeMappingsForEditor(hostIntegration.mapping?.fields));
 
     if (hostIntegration.pdfBytes && hostIntegration.pdfFileName) {
       setPendingEmbeddedInit({
@@ -311,7 +312,7 @@ export default function PdfFormEditorPage({ hostIntegration, workerSrc } = {}) {
           msg.registry ?? { expressions: [], providers: [] },
         );
         if (msg.mapping) {
-          setMappings(msg.mapping.fields || {});
+          setMappings(normalizeMappingsForEditor(msg.mapping.fields));
         }
         if (msg.pdfBytes && msg.pdfFileName) {
           setPendingEmbeddedInit({
@@ -371,7 +372,7 @@ export default function PdfFormEditorPage({ hostIntegration, workerSrc } = {}) {
       setFields(result.fields.map((f) => ({ ...f, id: uid() })));
       setDocumentStyle(result.document_style || {});
       if (mappingPayload?.fields && typeof mappingPayload.fields === 'object') {
-        setMappings(mappingPayload.fields);
+        setMappings(normalizeMappingsForEditor(mappingPayload.fields));
       }
     } catch (err) {
       setError(err?.response?.data?.detail ?? err.message ?? 'Failed to analyze PDF.');

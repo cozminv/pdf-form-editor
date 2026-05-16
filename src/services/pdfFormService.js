@@ -339,6 +339,25 @@ function fullyQualifiedNameFromWidgetDict(startDict, context) {
   return parts.join('.');
 }
 
+/**
+ * Collapse pdf-lib-style duplicate segments (e.g. "cnp_0.cnp_0" → "cnp_0").
+ * Must match backend ``_canonicalise`` in pdf_form_audit.py so editor field
+ * names align with mapping JSON keys and pypdf fill.
+ *
+ * @param {string} qualified
+ * @returns {string}
+ */
+export function canonicaliseAcroFieldName(qualified) {
+  if (!qualified || typeof qualified !== 'string') return qualified ?? '';
+  if (!qualified.includes('.')) return qualified;
+  const parts = qualified.split('.');
+  const out = [];
+  for (const p of parts) {
+    if (!out.length || out[out.length - 1] !== p) out.push(p);
+  }
+  return out.join('.');
+}
+
 function rectFromAnnotationDict(dict) {
   try {
     return new PDFAnnotation(dict).getRectangle();
@@ -399,7 +418,7 @@ function extractOrphanWidgetSpecs(doc, docPages, acroFormDA) {
       const rect = rectFromAnnotationDict(dict);
       if (!rect || rect.width <= 0 || rect.height <= 0) continue;
 
-      let name = fullyQualifiedNameFromWidgetDict(dict, ctx);
+      let name = canonicaliseAcroFieldName(fullyQualifiedNameFromWidgetDict(dict, ctx));
       if (!name) {
         name = `unnamed_widget_${pageNum}_${syntheticIdx}`;
         syntheticIdx += 1;
@@ -544,7 +563,7 @@ export async function analyzePdf(arrayBuffer) {
       if (widgetType === null) continue;
 
       const acroField = pdfField.acroField;
-      const fieldName = acroField.getFullyQualifiedName() ?? '';
+      const fieldName = canonicaliseAcroFieldName(acroField.getFullyQualifiedName() ?? '');
       const fieldDA   = parseDA(dictGet(acroField.dict, 'DA'));
       const mergedDA  = { ...acroFormDA, ...fieldDA };
 

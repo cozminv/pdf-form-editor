@@ -385,6 +385,12 @@ export default function FieldMappingSection({
               style={fieldStyle(isDark)}
             >
               <option value="">— select field —</option>
+              {current.expression
+                && !registry.expressions.some((ex) => ex.path === current.expression) && (
+                <option value={current.expression}>
+                  {current.expression} (from mapping)
+                </option>
+              )}
               {registry.expressions.map((ex) => (
                 <option key={ex.path} value={ex.path}>
                   {ex.label} ({ex.path})
@@ -418,6 +424,15 @@ export default function FieldMappingSection({
               style={fieldStyle(isDark)}
             >
               <option value="">— select provider —</option>
+              {current.provider
+                && !registry.providers.some((raw) => {
+                  const p = normalizeProviderEntry(raw);
+                  return p.name === current.provider;
+                }) && (
+                <option value={current.provider}>
+                  {current.provider} (from mapping)
+                </option>
+              )}
               {registry.providers.map((raw) => {
                 const p = normalizeProviderEntry(raw);
                 return (

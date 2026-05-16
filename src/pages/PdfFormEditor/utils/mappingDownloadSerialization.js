@@ -151,6 +151,40 @@ export function isBindingConfigured(binding) {
 }
 
 /**
+ * Editor-only shape: infer `source_kind` from a loaded mapping entry so the
+ * Source type control and expression/provider inputs reflect persisted JSON.
+ *
+ * @param {object|null|undefined} binding
+ * @returns {object|null}
+ */
+export function normalizeBindingForEditor(binding) {
+  if (!binding || typeof binding !== 'object') return binding;
+  const b = { ...binding };
+  const prov = typeof b.provider === 'string' && b.provider.trim() !== '';
+  const expr = typeof b.expression === 'string' && b.expression.trim() !== '';
+  if (prov) {
+    b.source_kind = 'provider';
+  } else if (expr) {
+    b.source_kind = 'expression';
+  }
+  return b;
+}
+
+/**
+ * @param {Record<string, object>|null|undefined} fields
+ * @returns {Record<string, object>}
+ */
+export function normalizeMappingsForEditor(fields) {
+  if (!fields || typeof fields !== 'object' || Array.isArray(fields)) return {};
+  return Object.fromEntries(
+    Object.entries(fields).map(([name, binding]) => [
+      name,
+      normalizeBindingForEditor(binding),
+    ]),
+  );
+}
+
+/**
  * JSON-like string for transform steps: spaces after `{`, before `}`, after `,` and `:`.
  * Supports plain objects, arrays, and JSON primitives (for nested args).
  *
