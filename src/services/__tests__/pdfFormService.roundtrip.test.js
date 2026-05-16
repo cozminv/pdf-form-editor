@@ -18,7 +18,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it, expect, beforeAll } from 'vitest';
-import { PDFDocument } from 'pdf-lib';
+import { PDFDocument, PDFName } from 'pdf-lib';
 import { analyzePdf, generatePdf } from '../pdfFormService.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -68,6 +68,16 @@ const FIXTURE_SPECS = [
     font: 'Helv', font_size: 11,
     alignment:   1,               // center
   },
+  // Comb field (4 cells) — baked per-character appearances
+  {
+    widget_type: 'text',
+    name:        'field_text_comb',
+    page_number: 1,
+    x: 50, y: 560, width: 80, height: 20,
+    font: 'Helv', font_size: 12,
+    comb:        true,
+    max_length:  4,
+  },
   // Checkbox
   {
     widget_type: 'checkbox',
@@ -103,7 +113,7 @@ const FIXTURE_SPECS = [
 ];
 
 const EXPECTED_TYPE_COUNTS = {
-  text:      3,  // plain, multiline, centered
+  text:      4,  // plain, multiline, centered, comb
   checkbox:  1,
   dropdown:  1,
   radio:     1,
@@ -271,6 +281,36 @@ describe('pdfFormService — analyze → generate round-trip', () => {
     const r = field(rtFields,   'field_text_multiline');
     expect(b.max_length).toBe(500);
     expect(r.max_length).toBe(500);
+  });
+
+  it('preserves comb flag and max_length on comb field', () => {
+    const b = field(baseFields, 'field_text_comb');
+    const r = field(rtFields,   'field_text_comb');
+    expect(b.comb).toBe(true);
+    expect(r.comb).toBe(true);
+    expect(b.max_length).toBe(4);
+    expect(r.max_length).toBe(4);
+    expect(r.font_size).toBeGreaterThan(0);
+  });
+
+  it('generates comb fields with non-zero /DA, widget MaxLen, and comb flags', async () => {
+    const blankDoc = await PDFDocument.create();
+    blankDoc.addPage([612, 792]);
+    const blankBytes = await blankDoc.save();
+    const combSpec = FIXTURE_SPECS.find((s) => s.name === 'field_text_comb');
+    const bytes = await generatePdf(blankBytes, [combSpec]);
+    const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
+    const tf = doc.getForm().getTextField('field_text_comb');
+    expect(tf.isCombed()).toBe(true);
+    expect(tf.getMaxLength()).toBe(4);
+    const widget = tf.acroField.getWidgets()[0];
+    const da = widget.getDefaultAppearance() ?? '';
+    expect(da).not.toMatch(/\/\S+\s+0\s+Tf/);
+    expect(widget.dict.get(PDFName.of('MaxLen'))?.asNumber?.()).toBe(4);
+    expect(tf.getText() ?? '').toBe('');
+    tf.setText('2025');
+    expect(tf.getText()).toBe('2025');
+    expect(tf.isCombed()).toBe(true);
   });
 
   // ── Font and size (text / dropdown) ──────────────────────────────────────

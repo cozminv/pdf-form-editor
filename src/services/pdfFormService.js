@@ -13,6 +13,11 @@
  */
 
 import {
+  enrichCombFieldSpecFromLayout,
+  finalizeCombTextField,
+  isCombTextFieldSpec,
+} from './combFieldPdf.js';
+import {
   PDFDocument,
   PDFName,
   PDFBool,
@@ -451,6 +456,7 @@ function extractOrphanWidgetSpecs(doc, docPages, acroFormDA) {
         const ml = dictGetNum(dict, 'MaxLen');
         if (ml != null && ml > 0) spec.max_length = ml;
         if (ffn != null && (ffn & (1 << 24))) spec.comb = true;
+        enrichCombFieldSpecFromLayout(spec);
         specs.push(spec);
         continue;
       }
@@ -633,6 +639,10 @@ export async function analyzePdf(arrayBuffer) {
       const bs = parseBS(dictGet(widget.dict, 'BS'));
       Object.assign(spec, bs);
 
+      if (widgetType === 'text') {
+        enrichCombFieldSpecFromLayout(spec);
+      }
+
       extractedFields.push(spec);
     } catch (err) {
       console.warn(`[pdf-form] analyze skipped a field: ${err?.message ?? err}`);
@@ -799,6 +809,8 @@ export async function generatePdf(arrayBuffer, fieldSpecs) {
 
   // Cache embedded fonts within this call to avoid duplicating font objects.
   const fontCache = new Map();
+  /** @type {import('pdf-lib').PDFFont | null} */
+  let defaultCombFont = null;
 
   for (const spec of fieldSpecs) {
     const wt      = (spec.widget_type ?? 'text').toLowerCase();
@@ -812,11 +824,13 @@ export async function generatePdf(arrayBuffer, fieldSpecs) {
       if (wt === 'text') {
         const geo   = fieldGeometry(spec, wt);
         const field = form.createTextField(name);
+        const isComb = isCombTextFieldSpec(spec);
         // Flags and geometry that don't require /DA can be set before addToPage.
         if (spec.alignment != null) field.setAlignment(spec.alignment);
         if (spec.multiline)         field.enableMultiline();
-        if (spec.comb)              field.enableComb();
+        // MaxLen must exist before enableCombing (PDF + pdf-lib requirement).
         if (spec.max_length > 0)    field.setMaxLength(spec.max_length);
+        if (isComb)                 field.enableCombing();
         // addToPage creates /DA; setFontSize requires /DA to already exist.
         field.addToPage(page, {
           x:               geo.x,
@@ -829,8 +843,15 @@ export async function generatePdf(arrayBuffer, fieldSpecs) {
           borderColor:     toRgb(spec.border_color),
           borderWidth:     geo.borderWidth,
         });
-        if (spec.font_size > 0) field.setFontSize(spec.font_size);
+        if (spec.font_size > 0 && !isComb) field.setFontSize(spec.font_size);
         if (spec.required)      field.enableRequired();
+        if (isComb) {
+          const combFont = font ?? defaultCombFont ?? await getOrEmbedFont(doc, fontCache, 'Helv');
+          if (!defaultCombFont && combFont) defaultCombFont = combFont;
+          if (combFont) {
+            finalizeCombTextField(field, spec, geo, combFont, form);
+          }
+        }
 
       } else if (wt === 'checkbox') {
         const geo   = fieldGeometry(spec, wt);
