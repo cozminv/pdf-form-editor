@@ -27,22 +27,41 @@ import React, { useEffect, useState } from 'react';
 import PropTypes from 'prop-types';
 
 // ---------------------------------------------------------------------------
-// Transform catalogue — must stay in sync with the backend fill service
+// Transform catalogue — sourced from the backend `/data-registry/{form_type}`
+// endpoint via the `registry` prop. The fallback below is used only when the
+// registry hasn't loaded yet (offline mode); it mirrors the legacy hardcoded
+// list so the editor degrades gracefully but never silently hides a backend
+// transform.  See ``_TRANSFORM_CATALOGUE`` in
+// backend/app/api/v1/endpoints/pdf_form_templates.py for the source of truth.
 // ---------------------------------------------------------------------------
 
-const TRANSFORMS = [
-  { name: 'uppercase',  label: 'Uppercase',              hasArg: false },
-  { name: 'date_dmy',   label: 'Date DD.MM.YYYY',        hasArg: false },
-  { name: 'date_part',  label: 'Date part',              hasArg: true, argType: 'select', argOptions: ['day', 'month', 'year'] },
-  { name: 'time_hms',   label: 'Time HH:MM:SS',          hasArg: false },
-  { name: 'time_part',  label: 'Time part',              hasArg: true, argType: 'select', argOptions: ['hour', 'minute', 'second'] },
-  { name: 'char_at',    label: 'Char at index',          hasArg: true, argType: 'number' },
-  { name: 'substring',  label: 'Substring start:end',    hasArg: true, argType: 'text', argPlaceholder: '0:4' },
-  { name: 'yesno',      label: 'Yes / No',               hasArg: false },
-  { name: 'join_comma', label: 'Join with comma',        hasArg: false },
+const FALLBACK_TRANSFORMS = [
+  { name: 'uppercase',        label: 'Uppercase',              arg_kind: 'none'   },
+  { name: 'date_dmy',         label: 'Date DD.MM.YYYY',        arg_kind: 'none'   },
+  { name: 'date_part',        label: 'Date part',              arg_kind: 'select', arg_choices: ['day', 'month', 'year'] },
+  { name: 'time_hms',         label: 'Time HH:MM:SS',          arg_kind: 'none'   },
+  { name: 'time_part',        label: 'Time part',              arg_kind: 'select', arg_choices: ['hour', 'minute', 'second'] },
+  { name: 'char_at',          label: 'Char at index',          arg_kind: 'int'    },
+  { name: 'char_at_or_empty', label: 'Char at index (soft)',   arg_kind: 'int'    },
+  { name: 'substring',        label: 'Substring start:end',    arg_kind: 'string', arg_placeholder: '0:4' },
+  { name: 'digits_only',      label: 'Digits only',            arg_kind: 'none'   },
+  { name: 'pad_left',         label: 'Pad left',               arg_kind: 'string', arg_placeholder: '13:0' },
+  { name: 'pad_right',        label: 'Pad right',              arg_kind: 'string', arg_placeholder: '5:.' },
+  { name: 'equals',           label: 'Equals(value)',          arg_kind: 'string', arg_placeholder: '1' },
+  { name: 'one_of',           label: 'One of (a,b,c)',         arg_kind: 'string', arg_placeholder: '1,2,3' },
+  { name: 'yesno',             label: 'Yes / No',              arg_kind: 'none'   },
+  { name: 'join_comma',        label: 'Join with comma',       arg_kind: 'none'   },
 ];
 
-const TRANSFORM_BY_NAME = Object.fromEntries(TRANSFORMS.map((t) => [t.name, t]));
+function resolveTransforms(registry) {
+  const fromRegistry = Array.isArray(registry?.transforms) ? registry.transforms : null;
+  if (!fromRegistry || fromRegistry.length === 0) return FALLBACK_TRANSFORMS;
+  return fromRegistry;
+}
+
+function transformByName(list) {
+  return Object.fromEntries(list.map((t) => [t.name, t]));
+}
 
 const EMPTY_BINDING = {
   expression: '',
@@ -160,8 +179,9 @@ function rowStyle() {
 // TransformStepRow — one step in the transform chain
 // ---------------------------------------------------------------------------
 
-function TransformStepRow({ step, idx, isDark, onChange, onRemove }) {
-  const def = TRANSFORM_BY_NAME[step.name] || null;
+function TransformStepRow({ step, idx, isDark, transforms, transformByNameMap, onChange, onRemove }) {
+  const def = transformByNameMap[step.name] || null;
+  const argKind = def?.arg_kind ?? 'none';
 
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginBottom: 4 }}>
@@ -173,42 +193,43 @@ function TransformStepRow({ step, idx, isDark, onChange, onRemove }) {
         value={step.name}
         onChange={(e) => onChange({ ...step, name: e.target.value, arg: undefined })}
         style={{ ...fieldStyle(isDark), flex: 1 }}
+        title={def?.description || undefined}
       >
         <option value="">— select —</option>
-        {TRANSFORMS.map((t) => (
-          <option key={t.name} value={t.name}>{t.label}</option>
+        {transforms.map((t) => (
+          <option key={t.name} value={t.name} title={t.description || undefined}>{t.label}</option>
         ))}
       </select>
 
-      {def?.hasArg && def.argType === 'select' && (
+      {argKind === 'select' && Array.isArray(def?.arg_choices) && (
         <select
           value={step.arg ?? ''}
           onChange={(e) => onChange({ ...step, arg: e.target.value })}
           style={{ ...fieldStyle(isDark), width: 80 }}
         >
           <option value="">—</option>
-          {def.argOptions.map((o) => <option key={o} value={o}>{o}</option>)}
+          {def.arg_choices.map((o) => <option key={o} value={o}>{o}</option>)}
         </select>
       )}
 
-      {def?.hasArg && def.argType === 'number' && (
+      {argKind === 'int' && (
         <input
           type="number"
           min={0}
           value={step.arg ?? ''}
           onChange={(e) => onChange({ ...step, arg: parseInt(e.target.value, 10) })}
-          placeholder="idx"
+          placeholder={def?.arg_placeholder || 'idx'}
           style={{ ...fieldStyle(isDark), width: 52 }}
         />
       )}
 
-      {def?.hasArg && def.argType === 'text' && (
+      {argKind === 'string' && (
         <input
           type="text"
           value={step.arg ?? ''}
           onChange={(e) => onChange({ ...step, arg: e.target.value })}
-          placeholder={def.argPlaceholder || ''}
-          style={{ ...fieldStyle(isDark), width: 60 }}
+          placeholder={def?.arg_placeholder || ''}
+          style={{ ...fieldStyle(isDark), width: 70 }}
         />
       )}
 
@@ -314,6 +335,10 @@ export default function FieldMappingSection({
     const steps = (current.transforms || []).filter((_, i) => i !== idx);
     set({ transforms: steps });
   }
+
+  // Backend-driven transform catalogue (with fallback for offline / first-render)
+  const transforms = resolveTransforms(registry);
+  const transformByNameMap = transformByName(transforms);
 
   const sectionBorder = `1px solid ${isDark ? '#1e3a5f' : '#bfdbfe'}`;
   const sectionBg = isDark ? '#0f1e35' : '#eff6ff';
@@ -482,6 +507,8 @@ export default function FieldMappingSection({
               step={step}
               idx={idx}
               isDark={isDark}
+              transforms={transforms}
+              transformByNameMap={transformByNameMap}
               onChange={(s) => handleTransformChange(idx, s)}
               onRemove={() => handleTransformRemove(idx)}
             />
