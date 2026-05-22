@@ -1,40 +1,117 @@
 # PDF Form Editor
 
-In-browser PDF AcroForm field editor (pdf-lib + pdf.js). Used inside the main Medarobs app at `/pdf-form-editor` via a Vite path alias, and can also be built as a **standalone static site**.
+In-browser visual editor for PDF **AcroForm** fields. Upload a PDF, add or edit text fields, checkboxes, dropdowns, radio groups, and signatures, then download an updated PDF — entirely in the browser using [pdf.js](https://mozilla.github.io/pdf.js/) and [pdf-lib](https://pdf-lib.js.org/).
 
-## Host app (Medarobs monorepo)
+**Live demo:** [https://cozminv.github.io/pdf-form-editor/](https://cozminv.github.io/pdf-form-editor/)
 
-The main app imports `frontend/src/vendor/pdf-form-editor/embeddedEntry.jsx`. That path is a
-**symlink or junction** to this package’s `src/` directory, created by
-`frontend/scripts/ensure-pdf-form-editor-vendor.mjs` (runs on `npm install` / `predev` / `prebuild`).
-Clone the repo with `pdf-form-editor/` next to `frontend/` so `../pdf-form-editor/src` exists.
+---
 
-## Package layout (future npm)
+## Features
 
-- **`package.json`** uses the unscoped name **`pdf-form-editor`**, pre-1.0 semver (e.g. `0.1.0-beta.x`), and `"exports": { ".": "./src/embeddedEntry.jsx" }` for a future published package independent of any host app.
-- **Peer dependencies**: `react`, `react-dom` (provided by the host app). For **`npm start`** / **`npm test`** here, `devDependencies` include React.
+- Visual placement: drag, resize, multi-select on PDF pages
+- Field types: text (including comb), checkbox, dropdown, radio, signature
+- Import existing AcroForm widgets from uploaded PDFs
+- Export PDF with embedded fields; optional mapping JSON download when enabled at build time
+- Keyboard shortcuts (nudge, resize, delete) — see the in-app help panel
+- Dark mode follows OS `prefers-color-scheme`
 
-## Standalone development
+PDF analysis and generation run **client-side**; no backend is required.
+
+---
+
+## Quick start
+
+**Requirements:** Node.js 20+, npm
 
 ```bash
+git clone https://github.com/cozminv/pdf-form-editor.git
+cd pdf-form-editor
 npm install --legacy-peer-deps
 npm start
 ```
 
-Serves Vite on port **3001** (with HTTPS when repo `ssl/` certs exist).
+Dev server: [http://localhost:3001](http://localhost:3001)
 
-## Self-deploy (static hosting)
+Optional HTTPS for local iframe testing: place `cert.pem` and `key.pem` in `ssl/` (not committed).
+
+---
+
+## Scripts
+
+| Command | Description |
+|---------|-------------|
+| `npm start` | Vite dev server (port 3001) |
+| `npm run build` | Production build → `dist/` |
+| `npm run preview` | Preview production build |
+| `npm test` | Vitest unit tests |
+
+---
+
+## Configuration
+
+Copy `.env.example` to `.env.local` to override build-time flags.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `VITE_ENABLE_FIELD_MAPPING` | `false` | Enables the Data Mapping panel (expression/provider bindings). Set to `true` only when embedding in an app that supplies a registry. |
 
 ```bash
-npm install --legacy-peer-deps
-npm run build
-```
-
-Serve the **`dist/`** directory from any static host (configure SPA fallback to `index.html`). For field mapping UI, build with:
-
-```bash
+# Example: build with mapping UI enabled
 VITE_ENABLE_FIELD_MAPPING=true npm run build
 ```
+
+---
+
+## GitHub Pages
+
+Pushes to `main` deploy via [`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml).
+
+The workflow builds with `GITHUB_PAGES=true` (asset base `/pdf-form-editor/`) and `VITE_ENABLE_FIELD_MAPPING=false`.
+
+**Local Pages preview:**
+
+```bash
+# bash
+GITHUB_PAGES=true npm run build
+npx vite preview --base /pdf-form-editor/
+```
+
+```powershell
+# PowerShell
+$env:GITHUB_PAGES='true'; npm run build
+npx vite preview --base /pdf-form-editor/
+```
+
+Enable **Settings → Pages → GitHub Actions** on the repository if this is a new fork.
+
+---
+
+## Docker (optional)
+
+```bash
+docker build -f Dockerfile.production -t pdf-form-editor .
+docker run -p 8080:8080 pdf-form-editor
+```
+
+Serves static files on port 8080 (`GET /health` for health checks).
+
+---
+
+## Embedding
+
+This package exports a React entry for host apps:
+
+```jsx
+import PdfFormEditor from 'pdf-form-editor';
+
+<PdfFormEditor hostIntegration={{ registry, pdfBytes, mapping, ... }} />
+```
+
+Peer dependencies: `react`, `react-dom` (^18.2).
+
+For cross-origin iframe use, the editor supports `postMessage` (`channel: 'pdf-form-editor'`). See `src/pages/PdfFormEditor/PdfFormEditorPage.jsx`.
+
+---
 
 ## Tests
 
@@ -42,6 +119,8 @@ VITE_ENABLE_FIELD_MAPPING=true npm run build
 npm test
 ```
 
-## Docker
+---
 
-The editor is **not** a separate production container in the main stack. The host frontend image copies this folder and bundles it via `../pdf-form-editor` in the Vite config.
+## License
+
+Private repository — all rights reserved unless a `LICENSE` file is added later.
