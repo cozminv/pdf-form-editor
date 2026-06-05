@@ -10,10 +10,13 @@ import {
   Toggle,
 } from '../FieldPropertyInputs';
 import {
-  DEFAULT_TEXT_FIELD_FONT_SIZE_PT,
   estimatedLineCountFromHeightPt,
+  hasExplicitTextFieldFontSize,
+  resolveDocumentDefaultFontSizePt,
+  resolveTextFieldFontSizePt,
   suggestedTextFieldHeightPt,
 } from '../../utils/textFieldLayout';
+import FontSizeSourceHint from '../FontSizeSourceHint';
 import PdfStandardFontSelect from '../PdfStandardFontSelect';
 
 /** Property spec keys allowed for bulk edit when widget_type is `text`. */
@@ -46,32 +49,46 @@ export default function TextFieldForm({
   hideNameField,
   bulkMultiSelect,
   onRequestBgColorSample,
+  documentStyle = {},
 }) {
   const mk = mixedKeys ?? new Set();
   const bm = !!bulkMultiSelect;
 
-  const fontSizeForHint = useMemo(() => {
-    const v = field.font_size;
-    return typeof v === 'number' && v > 0 ? v : null;
-  }, [field.font_size]);
+  const effectiveFontSize = useMemo(
+    () => resolveTextFieldFontSizePt(field, documentStyle),
+    [field.font_size, documentStyle],
+  );
+
+  const docDefaultFontSize = useMemo(
+    () => resolveDocumentDefaultFontSizePt(documentStyle),
+    [documentStyle],
+  );
+
+  const handleFontSizeChange = (value) => {
+    if (value == null || value === docDefaultFontSize) {
+      onChange('font_size', null);
+      return;
+    }
+    onChange('font_size', value);
+  };
 
   const [targetLines, setTargetLines] = useState(() =>
-    estimatedLineCountFromHeightPt(field.height, field.font_size),
+    estimatedLineCountFromHeightPt(field.height, effectiveFontSize),
   );
 
   // Keep target line count in sync with the drawn box when you select or resize (height / font change).
   useEffect(() => {
-    setTargetLines(estimatedLineCountFromHeightPt(field.height, field.font_size));
-  }, [field.id, field.height, field.font_size]);
+    setTargetLines(estimatedLineCountFromHeightPt(field.height, effectiveFontSize));
+  }, [field.id, field.height, effectiveFontSize]);
 
   const suggestedHeightPt = useMemo(
-    () => suggestedTextFieldHeightPt(fontSizeForHint, targetLines),
-    [fontSizeForHint, targetLines],
+    () => suggestedTextFieldHeightPt(effectiveFontSize, targetLines),
+    [effectiveFontSize, targetLines],
   );
 
   const linesFromDrawnHeight = useMemo(
-    () => estimatedLineCountFromHeightPt(field.height, field.font_size),
-    [field.height, field.font_size],
+    () => estimatedLineCountFromHeightPt(field.height, effectiveFontSize),
+    [field.height, effectiveFontSize],
   );
 
   const showLineCountHelper = !bm && !!field.multiline;
@@ -142,8 +159,21 @@ export default function TextFieldForm({
             mixed={mk.has('font')}
           />
         </Row>
-        <Row label={mk.has('font_size') ? 'Font size (mixed)' : 'Font size'} isDark={isDark} muted={propDisabled(bm, 'font_size')}>
-          <NumberInput value={mk.has('font_size') ? null : field.font_size} onChange={(v) => onChange('font_size', v)} min={4} isDark={isDark} disabled={propDisabled(bm, 'font_size')} />
+        <Row label={mk.has('font_size') ? 'Font size (mixed)' : 'Font size'} isDark={isDark} muted={propDisabled(bm, 'font_size')} fullWidth>
+          <NumberInput
+            value={mk.has('font_size') ? null : effectiveFontSize}
+            onChange={handleFontSizeChange}
+            min={4}
+            isDark={isDark}
+            disabled={propDisabled(bm, 'font_size')}
+          />
+          {!bm && !mk.has('font_size') && (
+            <FontSizeSourceHint
+              field={field}
+              isDark={isDark}
+              onClearOverride={() => onChange('font_size', null)}
+            />
+          )}
         </Row>
         <Row label={mk.has('font_color') ? 'Font color (mixed)' : 'Font color'} isDark={isDark} muted={propDisabled(bm, 'font_color')}>
           <ColorInput value={mk.has('font_color') ? null : field.font_color} onChange={(v) => onChange('font_color', v)} isDark={isDark} disabled={propDisabled(bm, 'font_color')} />
@@ -210,8 +240,8 @@ export default function TextFieldForm({
                 />
                 <span style={{ fontSize: 11, color: isDark ? '#94a3b8' : '#64748b' }}>
                   ≈ {suggestedHeightPt} pt tall
-                  {!fontSizeForHint &&
-                    ` (using ${DEFAULT_TEXT_FIELD_FONT_SIZE_PT} pt until font size is set)`}
+                  {!hasExplicitTextFieldFontSize(field) &&
+                    ` (using ${effectiveFontSize} pt document default)`}
                 </span>
                 <button
                   type="button"

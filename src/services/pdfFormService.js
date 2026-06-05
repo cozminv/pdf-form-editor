@@ -88,7 +88,10 @@ function parseDA(daValue) {
       const fontName = tokens[i - 2].replace(/^\//, '');
       const fontSize = parseFloat(tokens[i - 1]);
       if (fontName) result.font = fontName;
-      if (!isNaN(fontSize) && fontSize > 0) result.font_size = fontSize;
+      if (!isNaN(fontSize)) {
+        if (fontSize > 0) result.font_size = fontSize;
+        else result.autosize = true;
+      }
     } else if ((tok === 'rg' || tok === 'RG') && i >= 3) {
       const r = parseFloat(tokens[i - 3]);
       const g = parseFloat(tokens[i - 2]);
@@ -105,6 +108,17 @@ function parseDA(daValue) {
   }
 
   return result;
+}
+
+/** Merge /DA layers; explicit widget autosize (0 Tf) must not inherit catalog font_size. */
+function mergeAppearanceDa(...layers) {
+  const merged = {};
+  for (const layer of layers) {
+    Object.assign(merged, layer);
+    if (layer?.autosize) delete merged.font_size;
+    delete merged.autosize;
+  }
+  return merged;
 }
 
 // ─── Helpers: /MK + /BS parsing ───────────────────────────────────────────────
@@ -369,7 +383,7 @@ function rectFromAnnotationDict(dict) {
 /** Apply /DA, /MK, /BS from a widget dict into a plain field spec. */
 function applyWidgetDictAppearance(spec, widgetDict, acroFormDA) {
   const widgetDA = parseDA(dictGet(widgetDict, 'DA'));
-  const da       = { ...acroFormDA, ...widgetDA };
+  const da       = mergeAppearanceDa(acroFormDA, widgetDA);
   if (da.font)       spec.font       = da.font;
   if (da.font_size)  spec.font_size  = da.font_size;
   if (da.font_color) spec.font_color = da.font_color;
@@ -565,7 +579,7 @@ export async function analyzePdf(arrayBuffer) {
       const acroField = pdfField.acroField;
       const fieldName = canonicaliseAcroFieldName(acroField.getFullyQualifiedName() ?? '');
       const fieldDA   = parseDA(dictGet(acroField.dict, 'DA'));
-      const mergedDA  = { ...acroFormDA, ...fieldDA };
+      const mergedDA  = mergeAppearanceDa(acroFormDA, fieldDA);
 
       if (widgetType === 'radio') {
         const xArr = [], yArr = [];
@@ -616,7 +630,7 @@ export async function analyzePdf(arrayBuffer) {
 
       // /DA — no high-level getter in pdf-lib; parsed from dict directly
       const widgetDA = parseDA(dictGet(widget.dict, 'DA'));
-      const da = { ...mergedDA, ...widgetDA };
+      const da = mergeAppearanceDa(mergedDA, widgetDA);
       if (da.font)       spec.font       = da.font;
       if (da.font_size)  spec.font_size  = da.font_size;
       if (da.font_color) spec.font_color = da.font_color;

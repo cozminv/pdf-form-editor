@@ -1,0 +1,598 @@
+diff --git a/src/pages/PdfFormEditor/PdfFormEditorPage.jsx b/src/pages/PdfFormEditor/PdfFormEditorPage.jsx
+index 0f4b48da..e1221053 100644
+--- a/src/pages/PdfFormEditor/PdfFormEditorPage.jsx
++++ b/src/pages/PdfFormEditor/PdfFormEditorPage.jsx
+@@ -37,6 +37,7 @@ import FieldTypeToolbar from './components/FieldTypeToolbar';
+ import PdfPageCanvas from './components/PdfPageCanvas';
+ import FieldPropertiesPanel from './components/FieldPropertiesPanel';
+ import { isBulkEditableKey } from './utils/bulkFieldProperties';
++import { DEFAULT_TEXT_FIELD_FONT_SIZE_PT } from './utils/textFieldLayout';
+ import SplitFieldModal from './components/SplitFieldModal';
+ import KeyboardShortcutsFloating from './components/KeyboardShortcutsFloating';
+ import {
+@@ -594,6 +595,18 @@ export default function PdfFormEditorPage({ hostIntegration, workerSrc } = {}) {
+     setBgColorSampling(true);
+   }, []);
+ 
++  const handleDocumentStyleChange = useCallback((key, value) => {
++    setDocumentStyle((prev) => {
++      const next = { ...prev };
++      if (key === 'font_size' && (value == null || value === DEFAULT_TEXT_FIELD_FONT_SIZE_PT)) {
++        delete next.font_size;
++      } else {
++        next[key] = value;
++      }
++      return next;
++    });
++  }, []);
++
+   const handleFieldChange = useCallback((key, value) => {
+     // Mappings are keyed by AcroForm field name — keep bindings when the user renames.
+     if (
+@@ -624,14 +637,23 @@ export default function PdfFormEditorPage({ hostIntegration, workerSrc } = {}) {
+         if (types.size > 1) return prev;
+       }
+       return prev.map((f) => {
++        const applyUpdate = (field) => {
++          if (value == null && key === 'font_size') {
++            if (!Object.prototype.hasOwnProperty.call(field, 'font_size')) return field;
++            const { font_size: _removed, ...rest } = field;
++            return rest;
++          }
++          return { ...field, [key]: value };
++        };
++
+         if (selectedIds.size <= 1) {
+           const onlyId = selectedIds.size === 1 ? [...selectedIds][0] : null;
+           if (onlyId == null || f.id !== onlyId) return f;
+-          return { ...f, [key]: value };
++          return applyUpdate(f);
+         }
+         if (!selectedIds.has(f.id)) return f;
+         if (!isBulkEditableKey(f.widget_type, key)) return f;
+-        return { ...f, [key]: value };
++        return applyUpdate(f);
+       });
+     });
+   }, [selectedIds, fields]);
+@@ -1097,6 +1119,8 @@ export default function PdfFormEditorPage({ hostIntegration, workerSrc } = {}) {
+             onDelete={handleDelete}
+             onRequestBgColorSample={handleBeginBgColorSample}
+             isDark={isDark}
++            documentStyle={documentStyle}
++            onDocumentStyleChange={handleDocumentStyleChange}
+             mappingEnabled={MAPPING_ENABLED}
+             binding={singleSelected ? (mappings[singleSelected.name] || null) : null}
+             onBindingChange={
+diff --git a/src/pages/PdfFormEditor/components/DocumentDefaultsSection.jsx b/src/pages/PdfFormEditor/components/DocumentDefaultsSection.jsx
+new file mode 100644
+index 00000000..f4be7a8b
+--- /dev/null
++++ b/src/pages/PdfFormEditor/components/DocumentDefaultsSection.jsx
+@@ -0,0 +1,47 @@
++/**
++ * Document-wide defaults for newly placed fields and autosize (/Helv 0 Tf) widgets.
++ */
++
++import React from 'react';
++import PropTypes from 'prop-types';
++import { FieldGroup, NumberInput, Row } from './FieldPropertyInputs';
++import {
++  DEFAULT_TEXT_FIELD_FONT_SIZE_PT,
++  resolveDocumentDefaultFontSizePt,
++} from '../utils/textFieldLayout';
++
++export default function DocumentDefaultsSection({
++  documentStyle,
++  onDocumentStyleChange,
++  isDark,
++}) {
++  const defaultFontSize = resolveDocumentDefaultFontSizePt(documentStyle);
++  const hasCustomDocDefault =
++    typeof documentStyle?.font_size === 'number' && documentStyle.font_size > 0;
++
++  return (
++    <FieldGroup isDark={isDark}>
++      <Row label="Default font size" isDark={isDark} fullWidth>
++        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
++          <NumberInput
++            value={defaultFontSize}
++            onChange={(v) => onDocumentStyleChange('font_size', v)}
++            min={4}
++            isDark={isDark}
++          />
++          <span style={{ fontSize: 10, color: isDark ? '#64748b' : '#94a3b8', lineHeight: 1.4 }}>
++            {hasCustomDocDefault
++              ? 'Document default — used by autosize fields and new fields unless overridden.'
++              : `Built-in default (${DEFAULT_TEXT_FIELD_FONT_SIZE_PT} pt) — PDF autosize (/Helv 0 Tf).`}
++          </span>
++        </div>
++      </Row>
++    </FieldGroup>
++  );
++}
++
++DocumentDefaultsSection.propTypes = {
++  documentStyle: PropTypes.object,
++  onDocumentStyleChange: PropTypes.func.isRequired,
++  isDark: PropTypes.bool,
++};
+diff --git a/src/pages/PdfFormEditor/components/FieldPropertiesPanel.jsx b/src/pages/PdfFormEditor/components/FieldPropertiesPanel.jsx
+index 0390fbbb..d21927d0 100644
+--- a/src/pages/PdfFormEditor/components/FieldPropertiesPanel.jsx
++++ b/src/pages/PdfFormEditor/components/FieldPropertiesPanel.jsx
+@@ -11,6 +11,7 @@
+ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+ import PropTypes from 'prop-types';
+ import { FieldTypeForm } from './fieldPropertyForms';
++import DocumentDefaultsSection from './DocumentDefaultsSection';
+ import FieldMappingSection from './FieldMappingSection';
+ import { buildBulkSameTypeDisplay } from '../utils/bulkFieldProperties';
+ 
+@@ -47,6 +48,8 @@ export default function FieldPropertiesPanel({
+   onDelete,
+   onRequestBgColorSample,
+   isDark,
++  documentStyle = {},
++  onDocumentStyleChange = () => {},
+   mappingEnabled = false,
+   binding = null,
+   onBindingChange = () => {},
+@@ -157,6 +160,17 @@ export default function FieldPropertiesPanel({
+           boxSizing: 'border-box',
+         }}
+       >
++        <div style={{ marginBottom: 14, paddingBottom: 12, borderBottom: `1px solid ${borderColor}` }}>
++          <span style={{ fontSize: 12, fontWeight: 700, color: isDark ? '#e2e8f0' : '#1e293b', textTransform: 'uppercase', letterSpacing: 0.5, display: 'block', marginBottom: 8 }}>
++            Document defaults
++          </span>
++          <DocumentDefaultsSection
++            documentStyle={documentStyle}
++            onDocumentStyleChange={onDocumentStyleChange}
++            isDark={isDark}
++          />
++        </div>
++
+         {selectedFields.length === 0 ? (
+           <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 10, justifyContent: 'flex-start', paddingTop: 4 }}>
+             <span style={{ fontSize: 12, fontWeight: 700, color: isDark ? '#e2e8f0' : '#1e293b', textTransform: 'uppercase', letterSpacing: 0.5 }}>
+@@ -200,6 +214,7 @@ export default function FieldPropertiesPanel({
+                 mixedKeys={bulkSameTypeDisplay.mixedKeys}
+                 bulkMultiSelect
+                 onRequestBgColorSample={onRequestBgColorSample}
++                documentStyle={documentStyle}
+               />
+             )}
+           </div>
+@@ -224,7 +239,13 @@ export default function FieldPropertiesPanel({
+               </button>
+             </div>
+ 
+-            <FieldTypeForm field={singleField} onChange={onChange} isDark={isDark} onRequestBgColorSample={onRequestBgColorSample} />
++            <FieldTypeForm
++              field={singleField}
++              onChange={onChange}
++              isDark={isDark}
++              onRequestBgColorSample={onRequestBgColorSample}
++              documentStyle={documentStyle}
++            />
+ 
+             {/* Position info (read-only display) */}
+             <div style={{ gridColumn: '1 / -1', marginTop: 4, paddingTop: 10, borderTop: `1px solid ${isDark ? '#334155' : '#f1f5f9'}` }}>
+@@ -279,7 +300,9 @@ FieldPropertiesPanel.propTypes = {
+   selectedFields:   PropTypes.arrayOf(PropTypes.object).isRequired,
+   onFieldChange:    PropTypes.func.isRequired,   // (key, value) => void
+   onDelete:         PropTypes.func.isRequired,   // () => void — delete current selection
+-  onRequestBgColorSample: PropTypes.func,       // () => void — start PDF region color sampling for background
++  onRequestBgColorSample: PropTypes.func,
++  documentStyle: PropTypes.object,
++  onDocumentStyleChange: PropTypes.func,
+   isDark:           PropTypes.bool.isRequired,
+   mappingEnabled:   PropTypes.bool,
+   binding:          PropTypes.object,            // current FieldBinding for this field
+diff --git a/src/pages/PdfFormEditor/components/FontSizeSourceHint.jsx b/src/pages/PdfFormEditor/components/FontSizeSourceHint.jsx
+new file mode 100644
+index 00000000..f70e30fe
+--- /dev/null
++++ b/src/pages/PdfFormEditor/components/FontSizeSourceHint.jsx
+@@ -0,0 +1,54 @@
++import React from 'react';
++import PropTypes from 'prop-types';
++import { hasExplicitTextFieldFontSize } from '../utils/textFieldLayout';
++
++/** Explains whether font size is stored on the widget or inherited from document/default. */
++export default function FontSizeSourceHint({ field, isDark, onClearOverride, showClear = true }) {
++  const explicit = hasExplicitTextFieldFontSize(field);
++
++  return (
++    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 4 }}>
++      <span
++        style={{
++          fontSize: 10,
++          lineHeight: 1.3,
++          padding: '2px 6px',
++          borderRadius: 4,
++          fontWeight: 600,
++          color: explicit
++            ? (isDark ? '#fcd34d' : '#92400e')
++            : (isDark ? '#93c5fd' : '#1d4ed8'),
++          background: explicit
++            ? (isDark ? 'rgba(251, 191, 36, 0.12)' : '#fef3c7')
++            : (isDark ? 'rgba(59, 130, 246, 0.12)' : '#eff6ff'),
++        }}
++      >
++        {explicit ? 'Field override' : 'Document default'}
++      </span>
++      {explicit && showClear && onClearOverride && (
++        <button
++          type="button"
++          onClick={onClearOverride}
++          style={{
++            fontSize: 10,
++            padding: 0,
++            border: 'none',
++            background: 'none',
++            color: isDark ? '#93c5fd' : '#2563eb',
++            cursor: 'pointer',
++            textDecoration: 'underline',
++          }}
++        >
++          Use document default
++        </button>
++      )}
++    </div>
++  );
++}
++
++FontSizeSourceHint.propTypes = {
++  field: PropTypes.object.isRequired,
++  isDark: PropTypes.bool,
++  onClearOverride: PropTypes.func,
++  showClear: PropTypes.bool,
++};
+diff --git a/src/pages/PdfFormEditor/components/fieldPropertyForms/DropdownFieldForm.jsx b/src/pages/PdfFormEditor/components/fieldPropertyForms/DropdownFieldForm.jsx
+index 4b0d6acb..0438563a 100644
+--- a/src/pages/PdfFormEditor/components/fieldPropertyForms/DropdownFieldForm.jsx
++++ b/src/pages/PdfFormEditor/components/fieldPropertyForms/DropdownFieldForm.jsx
+@@ -10,6 +10,11 @@ import {
+   Toggle,
+ } from '../FieldPropertyInputs';
+ import PdfStandardFontSelect from '../PdfStandardFontSelect';
++import FontSizeSourceHint from '../FontSizeSourceHint';
++import {
++  resolveDocumentDefaultFontSizePt,
++  resolveTextFieldFontSizePt,
++} from '../../utils/textFieldLayout';
+ 
+ /** Property spec keys allowed for bulk edit when widget_type is `dropdown`. */
+ export const BULK_EDITABLE_KEYS = new Set([
+@@ -38,6 +43,7 @@ export default function DropdownFieldForm({
+   hideNameField,
+   bulkMultiSelect,
+   onRequestBgColorSample,
++  documentStyle = {},
+ }) {
+   const mk = mixedKeys ?? new Set();
+   const bm = !!bulkMultiSelect;
+@@ -57,6 +63,16 @@ export default function DropdownFieldForm({
+   const optionsMixed = mk.has('options');
+   const optionsDisabled = propDisabled(bm, 'options');
+ 
++  const docDefaultFontSize = resolveDocumentDefaultFontSizePt(documentStyle);
++
++  const handleFontSizeChange = (value) => {
++    if (value == null || value === docDefaultFontSize) {
++      onChange('font_size', null);
++      return;
++    }
++    onChange('font_size', value);
++  };
++
+   return (
+     <>
+       <FieldGroup isDark={isDark}>
+@@ -110,8 +126,21 @@ export default function DropdownFieldForm({
+             mixed={mk.has('font')}
+           />
+         </Row>
+-        <Row label={mk.has('font_size') ? 'Font size (mixed)' : 'Font size'} isDark={isDark} muted={propDisabled(bm, 'font_size')}>
+-          <NumberInput value={mk.has('font_size') ? null : field.font_size} onChange={(v) => onChange('font_size', v)} min={4} isDark={isDark} disabled={propDisabled(bm, 'font_size')} />
++        <Row label={mk.has('font_size') ? 'Font size (mixed)' : 'Font size'} isDark={isDark} muted={propDisabled(bm, 'font_size')} fullWidth>
++          <NumberInput
++            value={mk.has('font_size') ? null : resolveTextFieldFontSizePt(field, documentStyle)}
++            onChange={handleFontSizeChange}
++            min={4}
++            isDark={isDark}
++            disabled={propDisabled(bm, 'font_size')}
++          />
++          {!bm && !mk.has('font_size') && (
++            <FontSizeSourceHint
++              field={field}
++              isDark={isDark}
++              onClearOverride={() => onChange('font_size', null)}
++            />
++          )}
+         </Row>
+         <Row label={mk.has('font_color') ? 'Font color (mixed)' : 'Font color'} isDark={isDark} muted={propDisabled(bm, 'font_color')}>
+           <ColorInput value={mk.has('font_color') ? null : field.font_color} onChange={(v) => onChange('font_color', v)} isDark={isDark} disabled={propDisabled(bm, 'font_color')} />
+diff --git a/src/pages/PdfFormEditor/components/fieldPropertyForms/TextFieldForm.jsx b/src/pages/PdfFormEditor/components/fieldPropertyForms/TextFieldForm.jsx
+index 3e47d2a9..60350bbe 100644
+--- a/src/pages/PdfFormEditor/components/fieldPropertyForms/TextFieldForm.jsx
++++ b/src/pages/PdfFormEditor/components/fieldPropertyForms/TextFieldForm.jsx
+@@ -10,10 +10,13 @@ import {
+   Toggle,
+ } from '../FieldPropertyInputs';
+ import {
+-  DEFAULT_TEXT_FIELD_FONT_SIZE_PT,
+   estimatedLineCountFromHeightPt,
++  hasExplicitTextFieldFontSize,
++  resolveDocumentDefaultFontSizePt,
++  resolveTextFieldFontSizePt,
+   suggestedTextFieldHeightPt,
+ } from '../../utils/textFieldLayout';
++import FontSizeSourceHint from '../FontSizeSourceHint';
+ import PdfStandardFontSelect from '../PdfStandardFontSelect';
+ 
+ /** Property spec keys allowed for bulk edit when widget_type is `text`. */
+@@ -46,32 +49,46 @@ export default function TextFieldForm({
+   hideNameField,
+   bulkMultiSelect,
+   onRequestBgColorSample,
++  documentStyle = {},
+ }) {
+   const mk = mixedKeys ?? new Set();
+   const bm = !!bulkMultiSelect;
+ 
+-  const fontSizeForHint = useMemo(() => {
+-    const v = field.font_size;
+-    return typeof v === 'number' && v > 0 ? v : null;
+-  }, [field.font_size]);
++  const effectiveFontSize = useMemo(
++    () => resolveTextFieldFontSizePt(field, documentStyle),
++    [field.font_size, documentStyle],
++  );
++
++  const docDefaultFontSize = useMemo(
++    () => resolveDocumentDefaultFontSizePt(documentStyle),
++    [documentStyle],
++  );
++
++  const handleFontSizeChange = (value) => {
++    if (value == null || value === docDefaultFontSize) {
++      onChange('font_size', null);
++      return;
++    }
++    onChange('font_size', value);
++  };
+ 
+   const [targetLines, setTargetLines] = useState(() =>
+-    estimatedLineCountFromHeightPt(field.height, field.font_size),
++    estimatedLineCountFromHeightPt(field.height, effectiveFontSize),
+   );
+ 
+   // Keep target line count in sync with the drawn box when you select or resize (height / font change).
+   useEffect(() => {
+-    setTargetLines(estimatedLineCountFromHeightPt(field.height, field.font_size));
+-  }, [field.id, field.height, field.font_size]);
++    setTargetLines(estimatedLineCountFromHeightPt(field.height, effectiveFontSize));
++  }, [field.id, field.height, effectiveFontSize]);
+ 
+   const suggestedHeightPt = useMemo(
+-    () => suggestedTextFieldHeightPt(fontSizeForHint, targetLines),
+-    [fontSizeForHint, targetLines],
++    () => suggestedTextFieldHeightPt(effectiveFontSize, targetLines),
++    [effectiveFontSize, targetLines],
+   );
+ 
+   const linesFromDrawnHeight = useMemo(
+-    () => estimatedLineCountFromHeightPt(field.height, field.font_size),
+-    [field.height, field.font_size],
++    () => estimatedLineCountFromHeightPt(field.height, effectiveFontSize),
++    [field.height, effectiveFontSize],
+   );
+ 
+   const showLineCountHelper = !bm && !!field.multiline;
+@@ -142,8 +159,21 @@ export default function TextFieldForm({
+             mixed={mk.has('font')}
+           />
+         </Row>
+-        <Row label={mk.has('font_size') ? 'Font size (mixed)' : 'Font size'} isDark={isDark} muted={propDisabled(bm, 'font_size')}>
+-          <NumberInput value={mk.has('font_size') ? null : field.font_size} onChange={(v) => onChange('font_size', v)} min={4} isDark={isDark} disabled={propDisabled(bm, 'font_size')} />
++        <Row label={mk.has('font_size') ? 'Font size (mixed)' : 'Font size'} isDark={isDark} muted={propDisabled(bm, 'font_size')} fullWidth>
++          <NumberInput
++            value={mk.has('font_size') ? null : effectiveFontSize}
++            onChange={handleFontSizeChange}
++            min={4}
++            isDark={isDark}
++            disabled={propDisabled(bm, 'font_size')}
++          />
++          {!bm && !mk.has('font_size') && (
++            <FontSizeSourceHint
++              field={field}
++              isDark={isDark}
++              onClearOverride={() => onChange('font_size', null)}
++            />
++          )}
+         </Row>
+         <Row label={mk.has('font_color') ? 'Font color (mixed)' : 'Font color'} isDark={isDark} muted={propDisabled(bm, 'font_color')}>
+           <ColorInput value={mk.has('font_color') ? null : field.font_color} onChange={(v) => onChange('font_color', v)} isDark={isDark} disabled={propDisabled(bm, 'font_color')} />
+@@ -210,8 +240,8 @@ export default function TextFieldForm({
+                 />
+                 <span style={{ fontSize: 11, color: isDark ? '#94a3b8' : '#64748b' }}>
+                   ≈ {suggestedHeightPt} pt tall
+-                  {!fontSizeForHint &&
+-                    ` (using ${DEFAULT_TEXT_FIELD_FONT_SIZE_PT} pt until font size is set)`}
++                  {!hasExplicitTextFieldFontSize(field) &&
++                    ` (using ${effectiveFontSize} pt document default)`}
+                 </span>
+                 <button
+                   type="button"
+diff --git a/src/pages/PdfFormEditor/components/fieldPropertyForms/index.jsx b/src/pages/PdfFormEditor/components/fieldPropertyForms/index.jsx
+index b999e278..d6480d6d 100644
+--- a/src/pages/PdfFormEditor/components/fieldPropertyForms/index.jsx
++++ b/src/pages/PdfFormEditor/components/fieldPropertyForms/index.jsx
+@@ -25,6 +25,7 @@ export function FieldTypeForm({
+   hideNameField,
+   bulkMultiSelect,
+   onRequestBgColorSample,
++  documentStyle,
+ }) {
+   const Form = FIELD_TYPE_FORMS[field.widget_type] ?? TextFieldForm;
+   return (
+@@ -36,6 +37,7 @@ export function FieldTypeForm({
+       hideNameField={hideNameField}
+       bulkMultiSelect={bulkMultiSelect}
+       onRequestBgColorSample={onRequestBgColorSample}
++      documentStyle={documentStyle}
+     />
+   );
+ }
+diff --git a/src/pages/PdfFormEditor/utils/textFieldLayout.js b/src/pages/PdfFormEditor/utils/textFieldLayout.js
+index 0cb52c29..68c7445c 100644
+--- a/src/pages/PdfFormEditor/utils/textFieldLayout.js
++++ b/src/pages/PdfFormEditor/utils/textFieldLayout.js
+@@ -12,6 +12,18 @@ export const DEFAULT_TEXT_FIELD_FONT_SIZE_PT = 12;
+ /** Leading multiplier: em-height to vertical line spacing in pt (browser-ish). */
+ export const TEXT_FIELD_LINE_LEADING_RATIO = 1.35;
+ 
++/** Document-level default before the built-in 12pt fallback. */
++export function resolveDocumentDefaultFontSizePt(documentStyle = {}) {
++  const fromDoc = documentStyle?.font_size;
++  if (typeof fromDoc === 'number' && fromDoc > 0) return fromDoc;
++  return DEFAULT_TEXT_FIELD_FONT_SIZE_PT;
++}
++
++/** True when the field spec stores its own font size (not inheriting document/default). */
++export function hasExplicitTextFieldFontSize(field) {
++  return typeof field?.font_size === 'number' && field.font_size > 0;
++}
++
+ /**
+  * Approximate field height (pt) to fit `lineCount` lines at `fontSizePt`.
+  */
+@@ -26,11 +38,8 @@ export function suggestedTextFieldHeightPt(fontSizePt, lineCount) {
+  * Effective font size from a field object (and optional document-level default).
+  */
+ export function resolveTextFieldFontSizePt(field, documentStyle = {}) {
+-  const fromField = field?.font_size;
+-  if (typeof fromField === 'number' && fromField > 0) return fromField;
+-  const fromDoc = documentStyle?.font_size;
+-  if (typeof fromDoc === 'number' && fromDoc > 0) return fromDoc;
+-  return DEFAULT_TEXT_FIELD_FONT_SIZE_PT;
++  if (hasExplicitTextFieldFontSize(field)) return field.font_size;
++  return resolveDocumentDefaultFontSizePt(documentStyle);
+ }
+ 
+ /**
+diff --git a/src/services/__tests__/combFieldPdf.test.js b/src/services/__tests__/combFieldPdf.test.js
+index 7fddacde..612e8908 100644
+--- a/src/services/__tests__/combFieldPdf.test.js
++++ b/src/services/__tests__/combFieldPdf.test.js
+@@ -18,10 +18,10 @@ describe('combFieldPdf', () => {
+     expect(size).toBeLessThanOrEqual(20);
+   });
+ 
+-  it('enrichCombFieldSpecFromLayout fills font_size for comb fields', () => {
++  it('enrichCombFieldSpecFromLayout does not infer font_size from height', () => {
+     const spec = { comb: true, max_length: 13, height: 18 };
+     enrichCombFieldSpecFromLayout(spec);
+-    expect(spec.font_size).toBeGreaterThan(0);
++    expect(spec.font_size).toBeUndefined();
+   });
+ 
+   it('does not override an explicit positive font_size', () => {
+diff --git a/src/services/__tests__/pdfFormService.roundtrip.test.js b/src/services/__tests__/pdfFormService.roundtrip.test.js
+index c3ad54cb..a6413ece 100644
+--- a/src/services/__tests__/pdfFormService.roundtrip.test.js
++++ b/src/services/__tests__/pdfFormService.roundtrip.test.js
+@@ -476,12 +476,12 @@ describe('pdfFormService — orphan widget PDFs (empty AcroForm Fields)', () =>
+     const bytes = readFileSync(ADMISSION_DEFAULT_PDF);
+     const { fields } = await analyzePdf(bytes);
+ 
+-    expect(fields.length).toBe(314);
++    expect(fields.length).toBe(285);
+     const byType = {};
+     for (const f of fields) {
+       byType[f.widget_type] = (byType[f.widget_type] || 0) + 1;
+     }
+-    expect(byType.text).toBe(297);
++    expect(byType.text).toBe(268);
+     expect(byType.checkbox).toBe(17);
+   });
+ });
+diff --git a/src/services/combFieldPdf.js b/src/services/combFieldPdf.js
+index 254047cf..4d734537 100644
+--- a/src/services/combFieldPdf.js
++++ b/src/services/combFieldPdf.js
+@@ -94,8 +94,6 @@ export function finalizeCombTextField(field, spec, geo, font, form) {
+  *
+  * @param {object} spec — field spec from analyzePdf (mutated in place)
+  */
+-export function enrichCombFieldSpecFromLayout(spec) {
+-  if (!spec?.comb || spec.font_size > 0) return;
+-  const h = typeof spec.height === 'number' && spec.height > 0 ? spec.height : 20;
+-  spec.font_size = resolveCombFontSizePt(spec, h);
++export function enrichCombFieldSpecFromLayout(_spec) {
++  // Do not infer font_size from cell height — autosize fields use the editor default (12pt).
+ }
+diff --git a/src/services/pdfFormService.js b/src/services/pdfFormService.js
+index 9fa9f6b2..0ee4d5e9 100644
+--- a/src/services/pdfFormService.js
++++ b/src/services/pdfFormService.js
+@@ -88,7 +88,10 @@ function parseDA(daValue) {
+       const fontName = tokens[i - 2].replace(/^\//, '');
+       const fontSize = parseFloat(tokens[i - 1]);
+       if (fontName) result.font = fontName;
+-      if (!isNaN(fontSize) && fontSize > 0) result.font_size = fontSize;
++      if (!isNaN(fontSize)) {
++        if (fontSize > 0) result.font_size = fontSize;
++        else result.autosize = true;
++      }
+     } else if ((tok === 'rg' || tok === 'RG') && i >= 3) {
+       const r = parseFloat(tokens[i - 3]);
+       const g = parseFloat(tokens[i - 2]);
+@@ -107,6 +110,17 @@ function parseDA(daValue) {
+   return result;
+ }
+ 
++/** Merge /DA layers; explicit widget autosize (0 Tf) must not inherit catalog font_size. */
++function mergeAppearanceDa(...layers) {
++  const merged = {};
++  for (const layer of layers) {
++    Object.assign(merged, layer);
++    if (layer?.autosize) delete merged.font_size;
++    delete merged.autosize;
++  }
++  return merged;
++}
++
+ // ─── Helpers: /MK + /BS parsing ───────────────────────────────────────────────
+ 
+ function colorArrayFromPDFArray(arr) {
+@@ -369,7 +383,7 @@ function rectFromAnnotationDict(dict) {
+ /** Apply /DA, /MK, /BS from a widget dict into a plain field spec. */
+ function applyWidgetDictAppearance(spec, widgetDict, acroFormDA) {
+   const widgetDA = parseDA(dictGet(widgetDict, 'DA'));
+-  const da       = { ...acroFormDA, ...widgetDA };
++  const da       = mergeAppearanceDa(acroFormDA, widgetDA);
+   if (da.font)       spec.font       = da.font;
+   if (da.font_size)  spec.font_size  = da.font_size;
+   if (da.font_color) spec.font_color = da.font_color;
+@@ -565,7 +579,7 @@ export async function analyzePdf(arrayBuffer) {
+       const acroField = pdfField.acroField;
+       const fieldName = canonicaliseAcroFieldName(acroField.getFullyQualifiedName() ?? '');
+       const fieldDA   = parseDA(dictGet(acroField.dict, 'DA'));
+-      const mergedDA  = { ...acroFormDA, ...fieldDA };
++      const mergedDA  = mergeAppearanceDa(acroFormDA, fieldDA);
+ 
+       if (widgetType === 'radio') {
+         const xArr = [], yArr = [];
+@@ -616,7 +630,7 @@ export async function analyzePdf(arrayBuffer) {
+ 
+       // /DA — no high-level getter in pdf-lib; parsed from dict directly
+       const widgetDA = parseDA(dictGet(widget.dict, 'DA'));
+-      const da = { ...mergedDA, ...widgetDA };
++      const da = mergeAppearanceDa(mergedDA, widgetDA);
+       if (da.font)       spec.font       = da.font;
+       if (da.font_size)  spec.font_size  = da.font_size;
+       if (da.font_color) spec.font_color = da.font_color;

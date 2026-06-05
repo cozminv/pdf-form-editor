@@ -11,6 +11,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { FieldTypeForm } from './fieldPropertyForms';
+import DocumentDefaultsSection from './DocumentDefaultsSection';
 import FieldMappingSection from './FieldMappingSection';
 import { buildBulkSameTypeDisplay } from '../utils/bulkFieldProperties';
 
@@ -47,6 +48,8 @@ export default function FieldPropertiesPanel({
   onDelete,
   onRequestBgColorSample,
   isDark,
+  documentStyle = {},
+  onDocumentStyleChange = () => {},
   mappingEnabled = false,
   binding = null,
   onBindingChange = () => {},
@@ -157,6 +160,17 @@ export default function FieldPropertiesPanel({
           boxSizing: 'border-box',
         }}
       >
+        <div style={{ marginBottom: 14, paddingBottom: 12, borderBottom: `1px solid ${borderColor}` }}>
+          <span style={{ fontSize: 12, fontWeight: 700, color: isDark ? '#e2e8f0' : '#1e293b', textTransform: 'uppercase', letterSpacing: 0.5, display: 'block', marginBottom: 8 }}>
+            Document defaults
+          </span>
+          <DocumentDefaultsSection
+            documentStyle={documentStyle}
+            onDocumentStyleChange={onDocumentStyleChange}
+            isDark={isDark}
+          />
+        </div>
+
         {selectedFields.length === 0 ? (
           <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 10, justifyContent: 'flex-start', paddingTop: 4 }}>
             <span style={{ fontSize: 12, fontWeight: 700, color: isDark ? '#e2e8f0' : '#1e293b', textTransform: 'uppercase', letterSpacing: 0.5 }}>
@@ -200,6 +214,7 @@ export default function FieldPropertiesPanel({
                 mixedKeys={bulkSameTypeDisplay.mixedKeys}
                 bulkMultiSelect
                 onRequestBgColorSample={onRequestBgColorSample}
+                documentStyle={documentStyle}
               />
             )}
           </div>
@@ -224,7 +239,13 @@ export default function FieldPropertiesPanel({
               </button>
             </div>
 
-            <FieldTypeForm field={singleField} onChange={onChange} isDark={isDark} onRequestBgColorSample={onRequestBgColorSample} />
+            <FieldTypeForm
+              field={singleField}
+              onChange={onChange}
+              isDark={isDark}
+              onRequestBgColorSample={onRequestBgColorSample}
+              documentStyle={documentStyle}
+            />
 
             {/* Position info (read-only display) */}
             <div style={{ gridColumn: '1 / -1', marginTop: 4, paddingTop: 10, borderTop: `1px solid ${isDark ? '#334155' : '#f1f5f9'}` }}>
@@ -279,7 +300,9 @@ FieldPropertiesPanel.propTypes = {
   selectedFields:   PropTypes.arrayOf(PropTypes.object).isRequired,
   onFieldChange:    PropTypes.func.isRequired,   // (key, value) => void
   onDelete:         PropTypes.func.isRequired,   // () => void — delete current selection
-  onRequestBgColorSample: PropTypes.func,       // () => void — start PDF region color sampling for background
+  onRequestBgColorSample: PropTypes.func,
+  documentStyle: PropTypes.object,
+  onDocumentStyleChange: PropTypes.func,
   isDark:           PropTypes.bool.isRequired,
   mappingEnabled:   PropTypes.bool,
   binding:          PropTypes.object,            // current FieldBinding for this field

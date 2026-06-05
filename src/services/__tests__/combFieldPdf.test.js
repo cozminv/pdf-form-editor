@@ -18,10 +18,10 @@ describe('combFieldPdf', () => {
     expect(size).toBeLessThanOrEqual(20);
   });
 
-  it('enrichCombFieldSpecFromLayout fills font_size for comb fields', () => {
+  it('enrichCombFieldSpecFromLayout does not infer font_size from height', () => {
     const spec = { comb: true, max_length: 13, height: 18 };
     enrichCombFieldSpecFromLayout(spec);
-    expect(spec.font_size).toBeGreaterThan(0);
+    expect(spec.font_size).toBeUndefined();
   });
 
   it('does not override an explicit positive font_size', () => {

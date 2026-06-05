@@ -37,6 +37,7 @@ import FieldTypeToolbar from './components/FieldTypeToolbar';
 import PdfPageCanvas from './components/PdfPageCanvas';
 import FieldPropertiesPanel from './components/FieldPropertiesPanel';
 import { isBulkEditableKey } from './utils/bulkFieldProperties';
+import { DEFAULT_TEXT_FIELD_FONT_SIZE_PT } from './utils/textFieldLayout';
 import SplitFieldModal from './components/SplitFieldModal';
 import KeyboardShortcutsFloating from './components/KeyboardShortcutsFloating';
 import {
@@ -594,6 +595,18 @@ export default function PdfFormEditorPage({ hostIntegration, workerSrc } = {}) {
     setBgColorSampling(true);
   }, []);
 
+  const handleDocumentStyleChange = useCallback((key, value) => {
+    setDocumentStyle((prev) => {
+      const next = { ...prev };
+      if (key === 'font_size' && (value == null || value === DEFAULT_TEXT_FIELD_FONT_SIZE_PT)) {
+        delete next.font_size;
+      } else {
+        next[key] = value;
+      }
+      return next;
+    });
+  }, []);
+
   const handleFieldChange = useCallback((key, value) => {
     // Mappings are keyed by AcroForm field name — keep bindings when the user renames.
     if (
@@ -624,14 +637,23 @@ export default function PdfFormEditorPage({ hostIntegration, workerSrc } = {}) {
         if (types.size > 1) return prev;
       }
       return prev.map((f) => {
+        const applyUpdate = (field) => {
+          if (value == null && key === 'font_size') {
+            if (!Object.prototype.hasOwnProperty.call(field, 'font_size')) return field;
+            const { font_size: _removed, ...rest } = field;
+            return rest;
+          }
+          return { ...field, [key]: value };
+        };
+
         if (selectedIds.size <= 1) {
           const onlyId = selectedIds.size === 1 ? [...selectedIds][0] : null;
           if (onlyId == null || f.id !== onlyId) return f;
-          return { ...f, [key]: value };
+          return applyUpdate(f);
         }
         if (!selectedIds.has(f.id)) return f;
         if (!isBulkEditableKey(f.widget_type, key)) return f;
-        return { ...f, [key]: value };
+        return applyUpdate(f);
       });
     });
   }, [selectedIds, fields]);
@@ -1096,6 +1118,8 @@ export default function PdfFormEditorPage({ hostIntegration, workerSrc } = {}) {
             onDelete={handleDelete}
             onRequestBgColorSample={handleBeginBgColorSample}
             isDark={isDark}
+            documentStyle={documentStyle}
+            onDocumentStyleChange={handleDocumentStyleChange}
             mappingEnabled={MAPPING_ENABLED}
             binding={singleSelected ? (mappings[singleSelected.name] || null) : null}
             onBindingChange={

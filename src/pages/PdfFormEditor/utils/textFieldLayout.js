@@ -12,6 +12,18 @@ export const DEFAULT_TEXT_FIELD_FONT_SIZE_PT = 12;
 /** Leading multiplier: em-height to vertical line spacing in pt (browser-ish). */
 export const TEXT_FIELD_LINE_LEADING_RATIO = 1.35;
 
+/** Document-level default before the built-in 12pt fallback. */
+export function resolveDocumentDefaultFontSizePt(documentStyle = {}) {
+  const fromDoc = documentStyle?.font_size;
+  if (typeof fromDoc === 'number' && fromDoc > 0) return fromDoc;
+  return DEFAULT_TEXT_FIELD_FONT_SIZE_PT;
+}
+
+/** True when the field spec stores its own font size (not inheriting document/default). */
+export function hasExplicitTextFieldFontSize(field) {
+  return typeof field?.font_size === 'number' && field.font_size > 0;
+}
+
 /**
  * Approximate field height (pt) to fit `lineCount` lines at `fontSizePt`.
  */
@@ -26,11 +38,8 @@ export function suggestedTextFieldHeightPt(fontSizePt, lineCount) {
  * Effective font size from a field object (and optional document-level default).
  */
 export function resolveTextFieldFontSizePt(field, documentStyle = {}) {
-  const fromField = field?.font_size;
-  if (typeof fromField === 'number' && fromField > 0) return fromField;
-  const fromDoc = documentStyle?.font_size;
-  if (typeof fromDoc === 'number' && fromDoc > 0) return fromDoc;
-  return DEFAULT_TEXT_FIELD_FONT_SIZE_PT;
+  if (hasExplicitTextFieldFontSize(field)) return field.font_size;
+  return resolveDocumentDefaultFontSizePt(documentStyle);
 }
 
 /**

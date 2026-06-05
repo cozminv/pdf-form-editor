@@ -94,8 +94,6 @@ export function finalizeCombTextField(field, spec, geo, font, form) {
  *
  * @param {object} spec — field spec from analyzePdf (mutated in place)
  */
-export function enrichCombFieldSpecFromLayout(spec) {
-  if (!spec?.comb || spec.font_size > 0) return;
-  const h = typeof spec.height === 'number' && spec.height > 0 ? spec.height : 20;
-  spec.font_size = resolveCombFontSizePt(spec, h);
+export function enrichCombFieldSpecFromLayout(_spec) {
+  // Do not infer font_size from cell height — autosize fields use the editor default (12pt).
 }

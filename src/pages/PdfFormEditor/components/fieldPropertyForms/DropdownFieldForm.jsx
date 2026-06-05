@@ -10,6 +10,11 @@ import {
   Toggle,
 } from '../FieldPropertyInputs';
 import PdfStandardFontSelect from '../PdfStandardFontSelect';
+import FontSizeSourceHint from '../FontSizeSourceHint';
+import {
+  resolveDocumentDefaultFontSizePt,
+  resolveTextFieldFontSizePt,
+} from '../../utils/textFieldLayout';
 
 /** Property spec keys allowed for bulk edit when widget_type is `dropdown`. */
 export const BULK_EDITABLE_KEYS = new Set([
@@ -38,6 +43,7 @@ export default function DropdownFieldForm({
   hideNameField,
   bulkMultiSelect,
   onRequestBgColorSample,
+  documentStyle = {},
 }) {
   const mk = mixedKeys ?? new Set();
   const bm = !!bulkMultiSelect;
@@ -56,6 +62,16 @@ export default function DropdownFieldForm({
 
   const optionsMixed = mk.has('options');
   const optionsDisabled = propDisabled(bm, 'options');
+
+  const docDefaultFontSize = resolveDocumentDefaultFontSizePt(documentStyle);
+
+  const handleFontSizeChange = (value) => {
+    if (value == null || value === docDefaultFontSize) {
+      onChange('font_size', null);
+      return;
+    }
+    onChange('font_size', value);
+  };
 
   return (
     <>
@@ -110,8 +126,21 @@ export default function DropdownFieldForm({
             mixed={mk.has('font')}
           />
         </Row>
-        <Row label={mk.has('font_size') ? 'Font size (mixed)' : 'Font size'} isDark={isDark} muted={propDisabled(bm, 'font_size')}>
-          <NumberInput value={mk.has('font_size') ? null : field.font_size} onChange={(v) => onChange('font_size', v)} min={4} isDark={isDark} disabled={propDisabled(bm, 'font_size')} />
+        <Row label={mk.has('font_size') ? 'Font size (mixed)' : 'Font size'} isDark={isDark} muted={propDisabled(bm, 'font_size')} fullWidth>
+          <NumberInput
+            value={mk.has('font_size') ? null : resolveTextFieldFontSizePt(field, documentStyle)}
+            onChange={handleFontSizeChange}
+            min={4}
+            isDark={isDark}
+            disabled={propDisabled(bm, 'font_size')}
+          />
+          {!bm && !mk.has('font_size') && (
+            <FontSizeSourceHint
+              field={field}
+              isDark={isDark}
+              onClearOverride={() => onChange('font_size', null)}
+            />
+          )}
         </Row>
         <Row label={mk.has('font_color') ? 'Font color (mixed)' : 'Font color'} isDark={isDark} muted={propDisabled(bm, 'font_color')}>
           <ColorInput value={mk.has('font_color') ? null : field.font_color} onChange={(v) => onChange('font_color', v)} isDark={isDark} disabled={propDisabled(bm, 'font_color')} />
