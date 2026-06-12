@@ -12,7 +12,7 @@
  * font size is 0).
  */
 
-import { PDFName, PDFNumber, TextAlignment } from 'pdf-lib';
+import { PDFName, PDFNumber, TextAlignment } from '@cantoo/pdf-lib';
 import {
   DEFAULT_TEXT_FIELD_FONT_SIZE_PT,
   TEXT_FIELD_LINE_LEADING_RATIO,
@@ -46,7 +46,7 @@ export function resolveCombFontSizePt(spec, heightPt) {
  * Copy /MaxLen onto the field dict and every widget so downstream fillers
  * (pypdf) can compute comb cell width from the widget annotation.
  *
- * @param {import('pdf-lib').PDFTextField} field
+ * @param {import('@cantoo/pdf-lib').PDFTextField} field
  * @param {number} maxLength
  */
 export function syncMaxLenToWidgets(field, maxLength) {
@@ -62,11 +62,11 @@ export function syncMaxLenToWidgets(field, maxLength) {
  *
  * Call after addToPage() so /DA exists. Requires an embedded PDFFont for AP generation.
  *
- * @param {import('pdf-lib').PDFTextField} field
+ * @param {import('@cantoo/pdf-lib').PDFTextField} field
  * @param {object} spec
  * @param {{ height: number }} geo  — fieldGeometry() result (user height)
- * @param {import('pdf-lib').PDFFont} font
- * @param {import('pdf-lib').PDFForm} form
+ * @param {import('@cantoo/pdf-lib').PDFFont} font
+ * @param {import('@cantoo/pdf-lib').PDFForm} form
  */
 export function finalizeCombTextField(field, spec, geo, font, form) {
   if (!isCombTextFieldSpec(spec)) return;

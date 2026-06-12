@@ -1,7 +1,7 @@
 /**
  * pdfFormService.js
  *
- * Browser-side PDF form analysis and generation using pdf-lib.
+ * Browser-side PDF form analysis and generation using @cantoo/pdf-lib.
  * Replaces the standalone Python/FastAPI pdf-form-editor-backend.
  *
  * Public API:
@@ -32,7 +32,7 @@ import {
   PDFRef,
   StandardFonts,
   rgb,
-} from 'pdf-lib';
+} from '@cantoo/pdf-lib';
 
 // ─── Helpers: low-level dict access (read-only use in analyzePdf) ─────────────
 //
@@ -184,13 +184,14 @@ function getWidgetRect(widget) {
 
 /**
  * Resolve 1-based page index for a widget annotation (/P).
- * Falls back to comparing object numbers when ref string keys do not match
- * (some producers use refs that still point at the same page object).
+ * Returns null when /P is missing or points at a page not in this document
+ * (common after a page split leaves stale AcroForm widgets). Callers must
+ * skip or warn — never default orphans to page 1.
  */
-function getWidgetPageNumber(widget, pageRefMap, docPages) {
+export function getWidgetPageNumber(widget, pageRefMap, docPages) {
   try {
     const pRef = dictGet(widget.dict, 'P');
-    if (!pRef) return 1;
+    if (!pRef) return null;
     const key = typeof pRef.toString === 'function' ? pRef.toString() : null;
     if (key != null) {
       const num = pageRefMap.get(key);
@@ -211,7 +212,7 @@ function getWidgetPageNumber(widget, pageRefMap, docPages) {
   } catch {
     /* ignore */
   }
-  return 1;
+  return null;
 }
 
 /**
@@ -588,7 +589,14 @@ export async function analyzePdf(arrayBuffer) {
         for (const widget of acroField.getWidgets()) {
           const rect = getWidgetRect(widget);
           if (!rect) continue;
-          pageNum = getWidgetPageNumber(widget, pageRefMap, docPages);
+          const widgetPage = getWidgetPageNumber(widget, pageRefMap, docPages);
+          if (widgetPage == null) {
+            console.warn(
+              `[pdf-form] skipped radio "${fieldName}": widget has no resolvable page (/P)`,
+            );
+            continue;
+          }
+          pageNum = widgetPage;
           size    = Math.min(rect.width, rect.height);
           xArr.push(Math.round(rect.x * 1000) / 1000);
           yArr.push(Math.round(rect.y * 1000) / 1000);
@@ -613,6 +621,12 @@ export async function analyzePdf(arrayBuffer) {
       if (!rect) continue;
 
       const pageNum = getWidgetPageNumber(widget, pageRefMap, docPages);
+      if (pageNum == null) {
+        console.warn(
+          `[pdf-form] skipped field "${fieldName}": widget has no resolvable page (/P)`,
+        );
+        continue;
+      }
       const spec    = {
         widget_type:  widgetType,
         name:         fieldName,
@@ -709,10 +723,9 @@ export async function analyzePdf(arrayBuffer) {
 /**
  * Remove every /Subtype /Widget entry from each page's /Annots array.
  *
- * pdf-lib's form.removeField() drops AcroForm /Fields entries but often leaves
- * stale widget refs on the page (or dangling refs when the object was deleted).
- * Stripping widgets before removeField + re-create prevents duplicate fields,
- * broken xref entries, and file-size bloat on re-export.
+ * Required for templates whose widgets live only on page /Annots (empty or
+ * missing AcroForm /Fields).  form.removeField() cannot touch those annotations;
+ * leaving them in place duplicates widgets when fieldSpecs are re-embedded.
  */
 function stripWidgetAnnotationsFromPages(doc) {
   const ctx = doc.context;
@@ -833,8 +846,8 @@ function fieldGeometry(spec, wt) {
 
 /**
  * Create a signature field by repurposing createTextField and patching /FT.
- * pdf-lib v1.17 has no public createSignature() method; this is the minimal
- * workaround using the high-level API for everything except the /FT patch.
+ * @cantoo/pdf-lib has no public createSignature() method; patch /FT after
+ * createTextField using the high-level API for everything except /FT /Sig.
  */
 function createSignatureField(doc, form, page, spec) {
   const geo   = fieldGeometry(spec, 'signature');
@@ -865,13 +878,17 @@ function createSignatureField(doc, form, page, spec) {
  * The output PDF has NeedAppearances=true so that PDF viewers and the fill
  * service regenerate field appearances from /DA strings on open.
  *
- * Page content is copied into a fresh PDFDocument (not mutated in place) so
- * pdf-lib does not append orphaned AcroForm revisions.  Existing /Widget
- * annotations are stripped from each page before fieldSpecs are embedded.
+ * Page content is copied into a fresh PDFDocument before fields are rebuilt.
+ * In-place save on large templates appends orphaned AcroForm revisions and
+ * grows the file on every re-export; copying pages avoids that accumulation.
  *
- * Note: rebuilding every field via pdf-lib can still grow large templates
- * versus the original producer objects; prefer in-place /Rect patches when
- * only positions change on bundled lean templates.
+ * Existing /Widget annotations are stripped before removeField + re-create so
+ * orphan page widgets (empty AcroForm /Fields) are not duplicated.  Registered
+ * fields are pruned from /Annots by @cantoo/pdf-lib removeField().
+ *
+ * Note: rebuilding every field can still grow large templates versus the
+ * original producer objects; prefer in-place /Rect patches when only positions
+ * change on bundled lean templates.
  *
  * @param {ArrayBuffer|Uint8Array} arrayBuffer  — original PDF bytes
  * @param {object[]}               fieldSpecs   — field definition objects
@@ -882,9 +899,6 @@ export async function generatePdf(arrayBuffer, fieldSpecs) {
     ? arrayBuffer
     : new Uint8Array(arrayBuffer);
 
-  // Copy page content into a fresh document instead of mutating in place.
-  // pdf-lib's in-place save appends a new revision and keeps orphaned AcroForm
-  // objects, which bloated bundled templates after each editor re-export.
   const srcDoc      = await PDFDocument.load(bytes, { ignoreEncryption: true });
   const doc         = await PDFDocument.create();
   const copiedPages = await doc.copyPages(srcDoc, srcDoc.getPageIndices());
@@ -895,9 +909,13 @@ export async function generatePdf(arrayBuffer, fieldSpecs) {
   const form     = doc.getForm();
   const docPages = doc.getPages();
 
+  for (const f of form.getFields()) {
+    try { form.removeField(f); } catch { /* ignore individual failures */ }
+  }
+
   // Cache embedded fonts within this call to avoid duplicating font objects.
   const fontCache = new Map();
-  /** @type {import('pdf-lib').PDFFont | null} */
+  /** @type {import('@cantoo/pdf-lib').PDFFont | null} */
   let defaultCombFont = null;
 
   for (const spec of fieldSpecs) {
@@ -1011,7 +1029,7 @@ export async function generatePdf(arrayBuffer, fieldSpecs) {
   // Set NeedAppearances=true — instructs viewers and the fill service to
   // regenerate field appearances from /DA rather than using pdf-lib's
   // pre-rendered appearance streams.  No high-level API exists for this in
-  // pdf-lib v1.17, so a single low-level dict write is unavoidable here.
+  // @cantoo/pdf-lib, so a single low-level dict write is unavoidable here.
   form.acroForm.dict.set(PDFName.of('NeedAppearances'), PDFBool.True);
 
   // Skip pdf-lib's automatic appearance rebuild on save; NeedAppearances

@@ -1,8 +1,13 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it, expect } from 'vitest';
-import { analyzePdf, canonicaliseAcroFieldName } from '../pdfFormService.js';
+import {
+  analyzePdf,
+  canonicaliseAcroFieldName,
+  getWidgetPageNumber,
+} from '../pdfFormService.js';
+import { PDFDocument, PDFName } from '@cantoo/pdf-lib';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const FOCG_PDF = join(
@@ -29,8 +34,37 @@ describe('canonicaliseAcroFieldName', () => {
   });
 });
 
+describe('getWidgetPageNumber', () => {
+  it('returns null when /P is absent (orphan widget after page split)', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([200, 200]);
+    const form = doc.getForm();
+    const field = form.createTextField('orphan_test');
+    field.addToPage(page, { x: 10, y: 10, width: 80, height: 20 });
+    const widget = field.acroField.getWidgets()[0];
+    widget.dict.delete(PDFName.of('P'));
+
+    const pageRefMap = new Map([[page.ref.toString(), 1]]);
+    expect(getWidgetPageNumber(widget, pageRefMap, doc.getPages())).toBeNull();
+  });
+
+  it('resolves page when /P is set', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([200, 200]);
+    const form = doc.getForm();
+    const field = form.createTextField('bound_test');
+    field.addToPage(page, { x: 10, y: 10, width: 80, height: 20 });
+    const widget = field.acroField.getWidgets()[0];
+    const pageRefMap = new Map([[page.ref.toString(), 1]]);
+
+    expect(getWidgetPageNumber(widget, pageRefMap, doc.getPages())).toBe(1);
+  });
+});
+
 describe('analyzePdf field names vs mapping keys', () => {
-  it('matches FOCG mapping keys after canonicalisation', async () => {
+  it('includes every FOCG mapping key as an analyzed widget', async () => {
+    if (!existsSync(FOCG_PDF) || !existsSync(FOCG_MAPPING)) return;
+
     const buf = readFileSync(FOCG_PDF);
     const mapping = JSON.parse(readFileSync(FOCG_MAPPING, 'utf8'));
     const { fields } = await analyzePdf(

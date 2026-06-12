@@ -355,10 +355,10 @@ export default function PdfFormEditorPage({ hostIntegration, workerSrc } = {}) {
     setMappings({});
 
     try {
-      // Read bytes for pdfjs rendering + pdf-lib analysis.
+      // Read bytes for pdfjs rendering + @cantoo/pdf-lib analysis.
       // pdf.js transfers the underlying ArrayBuffer to the worker, which
       // detaches it on this thread — the same Uint8Array must not be reused
-      // for PDFDocument.load (pdf-lib) or it sees empty data ("No PDF header").
+      // for PDFDocument.load or it sees empty data ("No PDF header").
       const arrayBuffer = await file.arrayBuffer();
       const bytesForPdfjs = new Uint8Array(arrayBuffer);
       const bytesForLib = bytesForPdfjs.slice();

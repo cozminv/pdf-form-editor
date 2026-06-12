@@ -1,6 +1,6 @@
 # PDF Form Editor
 
-In-browser visual editor for PDF **AcroForm** fields. Upload a PDF, add or edit text fields, checkboxes, dropdowns, radio groups, and signatures, then download an updated PDF — entirely in the browser using [pdf.js](https://mozilla.github.io/pdf.js/) and [pdf-lib](https://pdf-lib.js.org/).
+In-browser visual editor for PDF **AcroForm** fields. Upload a PDF, add or edit text fields, checkboxes, dropdowns, radio groups, and signatures, then download an updated PDF — entirely in the browser using [pdf.js](https://mozilla.github.io/pdf.js/) and [@cantoo/pdf-lib](https://www.npmjs.com/package/@cantoo/pdf-lib).
 
 **Live demo:** [https://cozminv.github.io/pdf-form-editor/](https://cozminv.github.io/pdf-form-editor/)
 
