@@ -1,5 +1,6 @@
 /**
- * Keyboard shortcuts help: draggable over the PDF canvas (absolute + z-index).
+ * Keyboard shortcuts help: draggable over the PDF canvas viewport (absolute + z-index).
+ * Rendered in the non-scrolling canvas shell so it stays visible while pages scroll.
  * Collapsed state shows only the info button (also draggable).
  */
 

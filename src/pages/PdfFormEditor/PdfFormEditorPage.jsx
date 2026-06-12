@@ -947,20 +947,18 @@ export default function PdfFormEditorPage({ hostIntegration, workerSrc } = {}) {
 
       {/* Main content */}
       <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
-        {/* Upload / canvas area */}
+        {/* Upload / canvas area — outer shell holds fixed overlay; inner scrolls multi-page PDFs */}
         <div
           ref={canvasAreaRef}
           style={{
             flex: 1,
-            overflowY: 'auto',
-            padding: 24,
+            minHeight: 0,
+            overflow: 'hidden',
+            position: 'relative',
             display: 'flex',
             flexDirection: 'column',
-            alignItems: 'center',
             background: isDark ? '#111827' : '#f8fafc',
-            position: 'relative',
           }}
-          onClick={handleCanvasAreaClick}
         >
           {pdfDoc && (
             <KeyboardShortcutsFloating
@@ -971,6 +969,18 @@ export default function PdfFormEditorPage({ hostIntegration, workerSrc } = {}) {
             />
           )}
 
+          <div
+            style={{
+              flex: 1,
+              minHeight: 0,
+              overflowY: 'auto',
+              padding: 24,
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+            }}
+            onClick={handleCanvasAreaClick}
+          >
           {!pdfDoc && !analyzing && !MAPPING_ENABLED && (
             <div
               ref={dropRef}
@@ -1108,6 +1118,7 @@ export default function PdfFormEditorPage({ hostIntegration, workerSrc } = {}) {
               onColorSampleComplete={handleColorSampleComplete}
             />
           ))}
+          </div>
         </div>
 
         {/* Properties panel — always visible while a PDF is open; content fills when one field is selected */}
