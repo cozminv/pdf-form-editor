@@ -470,6 +470,21 @@ describe('pdfFormService — multi-page analyze → generate round-trip', () => 
 });
 
 describe('pdfFormService — orphan widget PDFs (empty AcroForm Fields)', () => {
+  it('does not accumulate dangling annotations on repeated re-export', async () => {
+    if (!existsSync(ADMISSION_DEFAULT_PDF)) return;
+
+    const bytes = readFileSync(ADMISSION_DEFAULT_PDF);
+    const { fields } = await analyzePdf(bytes);
+    const specs = fields.map(({ id, ...rest }) => rest);
+
+    const firstPass  = await generatePdf(bytes, specs);
+    const secondPass = await generatePdf(firstPass, specs);
+    const { fields: afterSecond } = await analyzePdf(secondPass);
+
+    expect(afterSecond.length).toBe(fields.length);
+    expect(secondPass.length).toBeLessThanOrEqual(firstPass.length * 1.05 + 16_384);
+  }, 60_000);
+
   it('extracts admission default.pdf via page annotation scan', async () => {
     if (!existsSync(ADMISSION_DEFAULT_PDF)) return;
 

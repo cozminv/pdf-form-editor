@@ -707,6 +707,54 @@ export async function analyzePdf(arrayBuffer) {
 // ─── generatePdf ──────────────────────────────────────────────────────────────
 
 /**
+ * Remove every /Subtype /Widget entry from each page's /Annots array.
+ *
+ * pdf-lib's form.removeField() drops AcroForm /Fields entries but often leaves
+ * stale widget refs on the page (or dangling refs when the object was deleted).
+ * Stripping widgets before removeField + re-create prevents duplicate fields,
+ * broken xref entries, and file-size bloat on re-export.
+ */
+function stripWidgetAnnotationsFromPages(doc) {
+  const ctx = doc.context;
+
+  for (const page of doc.getPages()) {
+    const annotsArray = page.node.Annots();
+    if (!annotsArray) continue;
+
+    const kept = [];
+    for (let i = 0; i < annotsArray.size(); i++) {
+      let annotEntry;
+      try {
+        annotEntry = annotsArray.get(i);
+      } catch {
+        continue;
+      }
+
+      let dict;
+      try {
+        dict = annotEntry instanceof PDFRef
+          ? ctx.lookup(annotEntry, PDFDict)
+          : annotEntry;
+      } catch {
+        continue;
+      }
+      if (!(dict instanceof PDFDict)) continue;
+
+      const subtype = dictGet(dict, 'Subtype');
+      if (subtype && subtype.toString() === '/Widget') continue;
+
+      kept.push(annotEntry);
+    }
+
+    if (kept.length === 0) {
+      try { page.node.delete(PDFName.of('Annots')); } catch { /* ignore */ }
+    } else {
+      page.node.set(PDFName.of('Annots'), ctx.obj(kept));
+    }
+  }
+}
+
+/**
  * Map from user-facing font alias → pdf-lib StandardFonts constant.
  * Covers all 14 standard PDF Type1 fonts plus common short aliases.
  */
@@ -817,10 +865,13 @@ function createSignatureField(doc, form, page, spec) {
  * The output PDF has NeedAppearances=true so that PDF viewers and the fill
  * service regenerate field appearances from /DA strings on open.
  *
- * All existing AcroForm fields are replaced by the fieldSpecs array, which
- * represents the complete desired state.  pdf-lib throws FieldAlreadyExistsError
- * on duplicate field names, so we clear existing fields first via the
- * high-level form.removeField() API.
+ * Page content is copied into a fresh PDFDocument (not mutated in place) so
+ * pdf-lib does not append orphaned AcroForm revisions.  Existing /Widget
+ * annotations are stripped from each page before fieldSpecs are embedded.
+ *
+ * Note: rebuilding every field via pdf-lib can still grow large templates
+ * versus the original producer objects; prefer in-place /Rect patches when
+ * only positions change on bundled lean templates.
  *
  * @param {ArrayBuffer|Uint8Array} arrayBuffer  — original PDF bytes
  * @param {object[]}               fieldSpecs   — field definition objects
@@ -831,14 +882,18 @@ export async function generatePdf(arrayBuffer, fieldSpecs) {
     ? arrayBuffer
     : new Uint8Array(arrayBuffer);
 
-  const doc      = await PDFDocument.load(bytes, { ignoreEncryption: true });
+  // Copy page content into a fresh document instead of mutating in place.
+  // pdf-lib's in-place save appends a new revision and keeps orphaned AcroForm
+  // objects, which bloated bundled templates after each editor re-export.
+  const srcDoc      = await PDFDocument.load(bytes, { ignoreEncryption: true });
+  const doc         = await PDFDocument.create();
+  const copiedPages = await doc.copyPages(srcDoc, srcDoc.getPageIndices());
+  copiedPages.forEach((page) => doc.addPage(page));
+
+  stripWidgetAnnotationsFromPages(doc);
+
   const form     = doc.getForm();
   const docPages = doc.getPages();
-
-  // Clear all existing fields so their names become available for re-creation.
-  for (const f of form.getFields()) {
-    try { form.removeField(f); } catch { /* ignore individual failures */ }
-  }
 
   // Cache embedded fonts within this call to avoid duplicating font objects.
   const fontCache = new Map();
